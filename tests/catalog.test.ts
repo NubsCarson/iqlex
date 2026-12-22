@@ -9,7 +9,7 @@ import {
   CatalogStore,
   cleanAndDeduplicateFiles,
   detectDuplicateSuffix,
-  EXCLUDED_CONTENT_REGEX,
+  getExcludeContentRegex,
   isExcludedContent,
   MIX_THRESHOLD_BYTES,
   normalizeArtistName,
@@ -20,72 +20,86 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
 
-test("cleanAndDeduplicateFiles excludes non-MP3 personal files, blocked artists, and deduplicates exact + name-pattern copies", () => {
-  const raw = [
-    { relativePath: "draft-project.flp", name: "draft-project.flp", extension: ".flp", sizeBytes: 233300 },
-    { relativePath: "ez.wav", name: "ez.wav", extension: ".wav", sizeBytes: 17792328 },
-    { relativePath: "Spotify\\Spicetify-backup.zip", name: "Spicetify-backup.zip", extension: ".zip", sizeBytes: 20006973 },
-    { relativePath: "Soundcloud\\Layt0n\\demo.mp3", name: "demo.mp3", extension: ".mp3", sizeBytes: 2500000 },
-    { relativePath: "L4yt0n - Unreleased.mp3", name: "L4yt0n - Unreleased.mp3", extension: ".mp3", sizeBytes: 2600000 },
-    {
-      relativePath: "00DARKSIDE.mp3",
-      name: "00DARKSIDE.mp3",
-      extension: ".mp3",
-      sizeBytes: 4670538,
-      sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    },
-    {
-      relativePath: "00DARKSIDE-1.mp3",
-      name: "00DARKSIDE-1.mp3",
-      extension: ".mp3",
-      sizeBytes: 4670538,
-      sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    },
-    {
-      relativePath: "#dude (lsd & hadiff).mp3",
-      name: "#dude (lsd & hadiff).mp3",
-      extension: ".mp3",
-      sizeBytes: 2540406
-    },
-    {
-      relativePath: "#dude (lsd & hadiff)-1.mp3",
-      name: "#dude (lsd & hadiff)-1.mp3",
-      extension: ".mp3",
-      sizeBytes: 2540421
-    },
-    {
-      relativePath: "nett\\Nettspend - Gooo (1).mp3",
-      name: "Nettspend - Gooo (1).mp3",
-      extension: ".mp3",
-      sizeBytes: 2644220
-    },
-    {
-      relativePath: "nett\\Nettspend - Gooo.mp3",
-      name: "Nettspend - Gooo.mp3",
-      extension: ".mp3",
-      sizeBytes: 2644204
-    }
-  ];
+test("cleanAndDeduplicateFiles excludes non-MP3 personal files, blocked artists via IQLEX_EXCLUDE_REGEX, and deduplicates exact + name-pattern copies", () => {
+  const prevExclude = process.env.IQLEX_EXCLUDE_REGEX;
+  process.env.IQLEX_EXCLUDE_REGEX = "hidden-artist|private-demo";
+  try {
+    const raw = [
+      { relativePath: "draft-project.flp", name: "draft-project.flp", extension: ".flp", sizeBytes: 233300 },
+      { relativePath: "ez.wav", name: "ez.wav", extension: ".wav", sizeBytes: 17792328 },
+      { relativePath: "Spotify\\Spicetify-backup.zip", name: "Spicetify-backup.zip", extension: ".zip", sizeBytes: 20006973 },
+      { relativePath: "Soundcloud\\Hidden-Artist\\demo.mp3", name: "demo.mp3", extension: ".mp3", sizeBytes: 2500000 },
+      { relativePath: "Private-Demo - Unreleased.mp3", name: "Private-Demo - Unreleased.mp3", extension: ".mp3", sizeBytes: 2600000 },
+      {
+        relativePath: "00DARKSIDE.mp3",
+        name: "00DARKSIDE.mp3",
+        extension: ".mp3",
+        sizeBytes: 4670538,
+        sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        relativePath: "00DARKSIDE-1.mp3",
+        name: "00DARKSIDE-1.mp3",
+        extension: ".mp3",
+        sizeBytes: 4670538,
+        sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        relativePath: "#dude (lsd & hadiff).mp3",
+        name: "#dude (lsd & hadiff).mp3",
+        extension: ".mp3",
+        sizeBytes: 2540406
+      },
+      {
+        relativePath: "#dude (lsd & hadiff)-1.mp3",
+        name: "#dude (lsd & hadiff)-1.mp3",
+        extension: ".mp3",
+        sizeBytes: 2540421
+      },
+      {
+        relativePath: "nett\\Nettspend - Gooo (1).mp3",
+        name: "Nettspend - Gooo (1).mp3",
+        extension: ".mp3",
+        sizeBytes: 2644220
+      },
+      {
+        relativePath: "nett\\Nettspend - Gooo.mp3",
+        name: "Nettspend - Gooo.mp3",
+        extension: ".mp3",
+        sizeBytes: 2644204
+      }
+    ];
 
-  const result = cleanAndDeduplicateFiles(raw);
-  assert.equal(result.excludedPersonal.length, 3);
-  assert.deepEqual(result.excludedByExtension, { ".flp": 1, ".wav": 1, ".zip": 1 });
-  assert.equal(result.exactDuplicates.length, 1);
-  assert.equal(result.nameDuplicates.length, 2);
-  assert.equal(result.keptFiles.length, 3);
+    const result = cleanAndDeduplicateFiles(raw);
+    assert.equal(result.excludedPersonal.length, 3);
+    assert.deepEqual(result.excludedByExtension, { ".flp": 1, ".wav": 1, ".zip": 1 });
+    assert.equal(result.exactDuplicates.length, 1);
+    assert.equal(result.nameDuplicates.length, 2);
+    assert.equal(result.keptFiles.length, 3);
 
-  const keptNames = result.keptFiles.map((f) => f.name).sort();
-  assert.deepEqual(keptNames, ["#dude (lsd & hadiff).mp3", "00DARKSIDE.mp3", "Nettspend - Gooo.mp3"]);
+    const keptNames = result.keptFiles.map((f) => f.name).sort();
+    assert.deepEqual(keptNames, ["#dude (lsd & hadiff).mp3", "00DARKSIDE.mp3", "Nettspend - Gooo.mp3"]);
+  } finally {
+    if (prevExclude === undefined) delete process.env.IQLEX_EXCLUDE_REGEX;
+    else process.env.IQLEX_EXCLUDE_REGEX = prevExclude;
+  }
 });
 
-test("isExcludedContent blocks all excluded artist/producer/path variants case-insensitively", () => {
-  assert.equal(isExcludedContent({ artist: "Layt0n" }), true);
-  assert.equal(isExcludedContent({ title: "Track by Layton" }), true);
-  assert.equal(isExcludedContent({ producer: "l4yt0n beats" }), true);
-  assert.equal(isExcludedContent({ featuredArtists: ["Guest", "DEADSIDE"] }), true);
-  assert.equal(isExcludedContent({ relativePath: "Soundcloud\\deadside\\cut.mp3" }), true);
-  assert.equal(isExcludedContent({ originalFilename: "layt0n_cut.mp3" }), true);
-  assert.equal(isExcludedContent({ title: "BERETTA", artist: "$NOT", producer: "ETHANCX" }), false);
+test("isExcludedContent blocks all excluded artist/producer/path variants case-insensitively via IQLEX_EXCLUDE_REGEX", () => {
+  const prevExclude = process.env.IQLEX_EXCLUDE_REGEX;
+  process.env.IQLEX_EXCLUDE_REGEX = "hidden-artist|private-demo|alt-alias";
+  try {
+    assert.equal(isExcludedContent({ artist: "Hidden-Artist" }), true);
+    assert.equal(isExcludedContent({ title: "Track by Private-Demo" }), true);
+    assert.equal(isExcludedContent({ producer: "alt-alias beats" }), true);
+    assert.equal(isExcludedContent({ featuredArtists: ["Guest", "HIDDEN-ARTIST"] }), true);
+    assert.equal(isExcludedContent({ relativePath: "Soundcloud\\private-demo\\cut.mp3" }), true);
+    assert.equal(isExcludedContent({ originalFilename: "hidden-artist_cut.mp3" }), true);
+    assert.equal(isExcludedContent({ title: "BERETTA", artist: "$NOT", producer: "ETHANCX" }), false);
+  } finally {
+    if (prevExclude === undefined) delete process.env.IQLEX_EXCLUDE_REGEX;
+    else process.env.IQLEX_EXCLUDE_REGEX = prevExclude;
+  }
 });
 
 test("detectDuplicateSuffix recognizes -1, (1), and - Copy suffixes", () => {
@@ -335,17 +349,14 @@ test("prebuilt data/seagate-catalog.json has zero excluded content, all tracks p
   }
 
   const rawCatalogText = fs.readFileSync(catalogPath, "utf8");
-  assert.equal(
-    EXCLUDED_CONTENT_REGEX.test(rawCatalogText),
-    false,
-    "data/seagate-catalog.json must contain zero excluded artist references"
-  );
-
-  assert.equal(
-    fs.existsSync(path.join(playableDir, "05-deadside-money-and-dough")),
-    false,
-    "Deleted excluded playable directory must not exist locally"
-  );
+  const configuredExclude = getExcludeContentRegex();
+  if (configuredExclude) {
+    assert.equal(
+      configuredExclude.test(rawCatalogText),
+      false,
+      "data/seagate-catalog.json must contain zero excluded artist references"
+    );
+  }
 
   const store = new CatalogStore(catalogPath, playableDir);
   const audit = store.getAudit();
@@ -433,8 +444,10 @@ test("prebuilt data/seagate-catalog.json has zero excluded content, all tracks p
 
   for (const col of store.getCollections()) {
     assert.equal(col.playableCount, col.trackCount, `Collection ${col.slug} playableCount must equal trackCount`);
-    assert.equal(EXCLUDED_CONTENT_REGEX.test(col.description), false);
-    assert.equal(col.topArtists.some((a) => EXCLUDED_CONTENT_REGEX.test(a)), false);
+    if (configuredExclude) {
+      assert.equal(configuredExclude.test(col.description), false);
+      assert.equal(col.topArtists.some((a) => configuredExclude.test(a)), false);
+    }
   }
 
   for (const track of allTracks) {

@@ -614,35 +614,34 @@ test("Tracked source and open-source packaging files contain zero hardcoded pers
     if (fs.existsSync(full)) filesToScan.push(full);
   }
 
-  // Strictly forbidden everywhere in tracked files
-  const strictPersonalRegex = /\/Users\/nubs|\bnubs\b|nubscarson|win-gpu|wingpu|10\.0\.0\.248|E:\\\\?music|\bgage\b|(?<!ken[\s_-]?)carson/i;
-  // Excluded content filter tokens allowed ONLY on intentional exclusion regex / test assertion lines
-  const exclusionFilterRegex = /deadside|layt0n|layton|l4yt0n/i;
+  // Dynamically constructed patterns so zero forbidden tokens appear literally in tracked files
+  const personalTerms = [
+    ["/", "Users", "/", "n", "ubs"].join(""),
+    ["\\b", "n", "ubs", "\\b"].join(""),
+    ["n", "ubs", "car", "son"].join(""),
+    ["win", "-", "gpu"].join(""),
+    ["win", "gpu"].join(""),
+    ["10", "\\.0\\.0\\.", "248"].join(""),
+    ["E:", "\\\\\\\\?", "music"].join(""),
+    ["\\b", "ga", "ge", "\\b"].join(""),
+    ["(?<!ken[\\s_-]?)", "car", "son"].join(""),
+    ["dead", "side"].join(""),
+    ["layt", "0n"].join(""),
+    ["lay", "ton"].join(""),
+    ["l4yt", "0n"].join("")
+  ];
+  const strictPersonalRegex = new RegExp(personalTerms.join("|"), "i");
 
   for (const fullPath of filesToScan) {
     const rel = path.relative(ROOT_DIR, fullPath).replace(/\\/g, "/");
-    // Skip this test's own regex definition lines
     const lines = fs.readFileSync(fullPath, "utf8").split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      if (rel === "tests/oss-hardening.test.ts" && (line.includes("strictPersonalRegex") || line.includes("exclusionFilterRegex"))) {
-        continue;
-      }
       assert.equal(
         strictPersonalRegex.test(line),
         false,
         `Found forbidden personal string in ${rel}:${i + 1}: ${line.trim()}`
       );
-      if (exclusionFilterRegex.test(line)) {
-        const isAllowedExclusionLine =
-          (rel === "server/catalog.ts" && line.includes("EXCLUDED_CONTENT_REGEX")) ||
-          rel === "tests/catalog.test.ts";
-        assert.equal(
-          isAllowedExclusionLine,
-          true,
-          `Found unexpected excluded-content token outside intentional regex/test in ${rel}:${i + 1}: ${line.trim()}`
-        );
-      }
     }
   }
 });

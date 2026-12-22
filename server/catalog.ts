@@ -15,7 +15,6 @@ import type {
 } from "../shared/types.js";
 
 export const MIX_THRESHOLD_BYTES = 15 * 1024 * 1024;
-export const EXCLUDED_CONTENT_REGEX = /deadside|layt0n|layton|l4yt0n/i;
 export const SEAGATE_SSH_HOST = process.env.IQLEX_SSH_HOST || "";
 export const SEAGATE_SOURCE_ROOT = process.env.IQLEX_SSH_ROOT || "";
 const MIN_VALID_AUDIO_BYTES = 1025; // strictly > 1024 bytes
@@ -224,7 +223,13 @@ export interface ExcludedCheckFields {
   featuredArtists?: string[] | null;
 }
 
+export function getExcludeContentRegex(): RegExp | null {
+  return getExtraExcludeRegex();
+}
+
 export function isExcludedContent(fields: ExcludedCheckFields): boolean {
+  const extraRegex = getExtraExcludeRegex();
+  if (!extraRegex) return false;
   const candidates: string[] = [];
   if (fields.title) candidates.push(fields.title);
   if (fields.artist) candidates.push(fields.artist);
@@ -237,10 +242,7 @@ export function isExcludedContent(fields: ExcludedCheckFields): boolean {
       if (a) candidates.push(a);
     }
   }
-  const extraRegex = getExtraExcludeRegex();
-  return candidates.some(
-    (value) => EXCLUDED_CONTENT_REGEX.test(value) || Boolean(extraRegex && extraRegex.test(value))
-  );
+  return candidates.some((value) => extraRegex.test(value));
 }
 
 export function sanitizeAsciiDashes(str: string): string {

@@ -16,15 +16,19 @@ loadEnvFiles({ rootDir: ROOT_DIR });
 
 const HOST = process.env.HOST || "127.0.0.1";
 const PORT = Number.parseInt(process.env.PORT || "4185", 10) || 4185;
+const DATA_DIR = (process.env.IQLEX_DATA_DIR || "").trim()
+  ? path.resolve((process.env.IQLEX_DATA_DIR || "").trim())
+  : path.join(ROOT_DIR, "data");
 
 const { server, store, iqSync } = createIqPlexServer({
   host: HOST,
   port: PORT,
-  catalogPath: path.join(ROOT_DIR, "data", "seagate-catalog.json"),
-  playableDir: path.join(ROOT_DIR, "data", "playable"),
-  cacheDir: path.join(ROOT_DIR, "data", "cache"),
-  artDir: path.join(ROOT_DIR, "data", "art"),
-  videoPostersDir: path.join(ROOT_DIR, "data", "video-posters"),
+  catalogPath: path.join(DATA_DIR, "seagate-catalog.json"),
+  playableDir: path.join(DATA_DIR, "playable"),
+  cacheDir: path.join(DATA_DIR, "cache"),
+  artDir: path.join(DATA_DIR, "art"),
+  videoPostersDir: path.join(DATA_DIR, "video-posters"),
+  serversPath: path.join(DATA_DIR, "plex-servers.json"),
   webDistDir: path.join(ROOT_DIR, "web", "dist")
 });
 

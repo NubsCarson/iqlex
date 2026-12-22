@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createIqPlexServer } from "../server/app.js";
-import { EXCLUDED_CONTENT_REGEX } from "../server/catalog.js";
+import { getExcludeContentRegex } from "../server/catalog.js";
 import { loadEnvFiles } from "../server/env.js";
 import { IqSyncService } from "../server/iq-sync.js";
 import {
@@ -473,10 +473,13 @@ test("Full HTTP integration: iqlex branding, artwork endpoint, server-side sort,
   assert.equal(okUnlockJson.unlocked, true);
   assert.ok(okUnlockJson.unlockToken);
   assert.ok(okUnlockJson.items.length >= 2);
-  assert.ok(
-    okUnlockJson.items.every((it: any) => !EXCLUDED_CONTENT_REGEX.test(`${it.title} ${it.artist}`)),
-    "Decrypted Family Vault must contain zero excluded items"
-  );
+  const excludeRe = getExcludeContentRegex();
+  if (excludeRe) {
+    assert.ok(
+      okUnlockJson.items.every((it: any) => !excludeRe.test(`${it.title} ${it.artist}`)),
+      "Decrypted Family Vault must contain zero excluded items"
+    );
+  }
 
   const decStream = await fetch(
     `${baseUrl}/api/servers/${DEMO_FAMILY_VAULT_ID}/stream/${okUnlockJson.items[0].id}?token=${encodeURIComponent(okUnlockJson.unlockToken)}`,
@@ -538,7 +541,10 @@ test("Persisted data/plex-servers.json has iqlex names, working solana-family-20
   }
 
   const rawText = fs.readFileSync(realServersPath, "utf8");
-  assert.equal(EXCLUDED_CONTENT_REGEX.test(rawText), false, "data/plex-servers.json must contain zero excluded content");
+  const excludeRe = getExcludeContentRegex();
+  if (excludeRe) {
+    assert.equal(excludeRe.test(rawText), false, "data/plex-servers.json must contain zero excluded content");
+  }
 
   const { server } = createIqPlexServer({
     host: "127.0.0.1",
@@ -573,7 +579,9 @@ test("Persisted data/plex-servers.json has iqlex names, working solana-family-20
   assert.equal(unlock.unlocked, true);
   assert.equal(unlock.items.length, 2);
   for (const item of unlock.items) {
-    assert.equal(EXCLUDED_CONTENT_REGEX.test(`${item.title} ${item.artist}`), false);
+    if (excludeRe) {
+      assert.equal(excludeRe.test(`${item.title} ${item.artist}`), false);
+    }
   }
 });
 
