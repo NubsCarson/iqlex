@@ -1,0 +1,13 @@
+node_modules/
+dist/
+web/dist/
+.env
+.env.local
+data/seagate-catalog.json
+data/plex-servers.json
+data/art/
+data/cache/
+data/playable/
+data/video-posters/
+*.log
+.DS_Store

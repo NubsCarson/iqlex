@@ -1,0 +1,24 @@
+services:
+  iqlex:
+    build: .
+    container_name: iqlex
+    restart: unless-stopped
+    ports:
+      - "${PORT:-4185}:4185"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "4185"
+      IQLEX_MEDIA_DIR: "/media"
+      IQLEX_VIDEO_DIR: "${IQLEX_VIDEO_DIR:-}"
+      IQLEX_PUBLIC_MODE: "${IQLEX_PUBLIC_MODE:-false}"
+      IQLEX_API_TOKEN: "${IQLEX_API_TOKEN:-}"
+      IQLEX_SUBSONIC_USER: "${IQLEX_SUBSONIC_USER:-}"
+      IQLEX_SUBSONIC_PASS: "${IQLEX_SUBSONIC_PASS:-}"
+      IQLEX_WRITE_RPM: "${IQLEX_WRITE_RPM:-60}"
+      IQLEX_TRUST_PROXY: "${IQLEX_TRUST_PROXY:-false}"
+    volumes:
+      - ./media:/media:ro
+      - iqlex_data:/app/data
+
+volumes:
+  iqlex_data:

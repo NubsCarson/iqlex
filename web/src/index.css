@@ -1,0 +1,501 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+@layer properties, theme, base, components, iq-ui, utilities;
+
+:root {
+  color-scheme: dark;
+
+  --plex-gold: #ebaf00;
+  --plex-gold-hover: #f5be1f;
+  --plex-gold-soft: rgb(235 175 0 / 0.14);
+  --plex-on-gold: #141414;
+
+  --bg-void: #000000;
+  --bg-navbar: rgb(0 0 0 / 0.6);
+  --bg-sidebar: rgb(0 0 0 / 0.18);
+  --bg-panel: rgb(26 26 28 / 0.88);
+  --bg-surface: rgb(32 32 35 / 0.78);
+  --bg-surface-solid: #1e1e20;
+  --bg-inset: rgb(14 14 16 / 0.85);
+  --bg-surface-hover: rgb(255 255 255 / 0.08);
+  --bg-control: rgb(255 255 255 / 0.08);
+
+  --border-subtle: rgb(255 255 255 / 0.08);
+  --border-default: rgb(255 255 255 / 0.13);
+  --border-strong: rgb(255 255 255 / 0.22);
+
+  --text-primary: #eeeeee;
+  --text-secondary: rgb(255 255 255 / 0.65);
+  --text-muted: rgb(255 255 255 / 0.45);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+
+  --accent-gold: #ebaf00;
+  --accent-gold-bright: #f5be1f;
+  --accent-on-gold: #141414;
+}
+
+@layer base {
+  html {
+    background-color: #000000;
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+  }
+
+  body {
+    margin: 0;
+    min-block-size: 100dvh;
+    background-color: #000000;
+    color: var(--text-primary);
+    accent-color: var(--plex-gold);
+    overflow-x: clip;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-sans);
+    letter-spacing: -0.015em;
+  }
+
+  code, pre, kbd {
+    font-family: var(--font-mono);
+  }
+
+  input[type="search"]::-webkit-search-decoration,
+  input[type="search"]::-webkit-search-cancel-button,
+  input[type="search"]::-webkit-search-results-button,
+  input[type="search"]::-webkit-search-results-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  :where(a:any-link, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--plex-gold);
+    outline-offset: 2px;
+  }
+}
+
+@layer iq-ui {
+  /* Authentic Plex Web 4-corner monochrome dark radial background */
+  .plex-app-bg {
+    background-color: rgb(0 0 0);
+    background-image:
+      radial-gradient(circle farthest-side at 0% 100%, rgb(28 28 28) 0%, rgb(28 28 28 / 0) 100%),
+      radial-gradient(circle farthest-side at 100% 100%, rgb(38 38 38) 0%, rgb(38 38 38 / 0) 100%),
+      radial-gradient(circle farthest-side at 100% 0%, rgb(32 32 32) 0%, rgb(32 32 32 / 0) 100%),
+      radial-gradient(circle farthest-side at 0% 0%, rgb(51 51 51) 0%, rgb(51 51 51 / 0) 100%);
+    background-attachment: fixed;
+  }
+
+  .visually-hidden:where(:not(:focus-within, :active)) {
+    position: absolute !important;
+    clip-path: inset(50%) !important;
+    overflow: hidden !important;
+    width: 1px !important;
+    height: 1px !important;
+    margin: -1px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    white-space: nowrap !important;
+  }
+
+  .skip-link:focus-visible {
+    position: fixed;
+    inset-block-start: 0.75rem;
+    inset-inline-start: 0.75rem;
+    z-index: 100;
+    padding: 0.5rem 0.9rem;
+    border-radius: 4px;
+    background: var(--plex-gold);
+    color: var(--plex-on-gold);
+    font-weight: 700;
+    font-size: 0.875rem;
+    text-decoration: none;
+  }
+
+  /* Clean matte Plex panels, cards, inputs & buttons */
+  .obsidian-panel,
+  .plex-panel {
+    background: var(--bg-panel);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .obsidian-card,
+  .plex-surface {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+
+  .plex-inset {
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .plex-input {
+    background: var(--bg-inset);
+    border: 1px solid var(--border-default);
+    color: var(--text-primary);
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+
+  .plex-input:focus {
+    border-color: var(--plex-gold);
+    outline: none;
+  }
+
+  .plex-input option,
+  .plex-input optgroup {
+    background-color: #18181a;
+    color: #eeeeee;
+  }
+
+  select.plex-input {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    padding-top: 0;
+    padding-bottom: 0;
+    padding-right: 2rem;
+    line-height: 1.25;
+    vertical-align: middle;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow: hidden;
+    background-color: var(--bg-inset);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='rgba(255,255,255,0.62)' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.6rem center;
+    background-size: 14px 14px;
+    cursor: pointer;
+  }
+
+  select.plex-input:hover {
+    border-color: var(--border-strong);
+  }
+
+  .obsidian-card-interactive:hover {
+    border-color: var(--border-strong);
+    background: rgb(42 42 46 / 0.85);
+  }
+
+  .obsidian-control,
+  .plex-btn {
+    background: var(--bg-control);
+    border: 1px solid var(--border-subtle);
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+
+  .obsidian-control:hover:not(:disabled),
+  .plex-btn:hover:not(:disabled) {
+    background: rgb(255 255 255 / 0.14);
+    border-color: rgb(255 255 255 / 0.16);
+  }
+
+  .obsidian-btn-gold,
+  .plex-btn-gold {
+    background: var(--plex-gold);
+    color: var(--plex-on-gold);
+    border: 1px solid transparent;
+    font-weight: 700;
+    transition: background-color 140ms ease, opacity 120ms ease;
+  }
+
+  .obsidian-btn-gold:hover:not(:disabled),
+  .plex-btn-gold:hover:not(:disabled) {
+    background: var(--plex-gold-hover);
+  }
+
+  .status-ping-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 9999px;
+    background-color: #34d399;
+    box-shadow: 0 0 0 2px rgb(52 211 153 / 0.25);
+    flex-shrink: 0;
+  }
+
+  /* Authentic borderless Plex poster tile with 4px radius and #EBAF00 hover ring */
+  .plex-poster-frame {
+    border-radius: 4px;
+    box-shadow: 0 0 4px rgb(0 0 0 / 0.35);
+    transition: box-shadow 140ms ease;
+  }
+
+  .plex-artist-frame {
+    border-radius: 9999px;
+    box-shadow: 0 0 6px rgb(0 0 0 / 0.4);
+    transition: box-shadow 140ms ease;
+  }
+
+  .group:hover .plex-poster-frame,
+  .group:has(:focus-visible) .plex-poster-frame,
+  .plex-poster-frame[data-active="true"],
+  .group:hover .plex-artist-frame,
+  .group:has(:focus-visible) .plex-artist-frame {
+    box-shadow:
+      0 0 0 2px var(--plex-gold),
+      0 6px 18px rgb(0 0 0 / 0.55);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .track-row-deferred {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 56px;
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Subtle dark Plex scrollbars */
+  @supports not selector(::-webkit-scrollbar) {
+    .obsidian-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: rgb(255 255 255 / 0.18) transparent;
+    }
+  }
+
+  @supports selector(::-webkit-scrollbar) {
+    .obsidian-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .obsidian-scroll::-webkit-scrollbar-track,
+    .obsidian-scroll::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+    .obsidian-scroll::-webkit-scrollbar-thumb {
+      border-radius: 999px;
+      background: rgb(255 255 255 / 0.18);
+    }
+    .obsidian-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgb(255 255 255 / 0.32);
+    }
+  }
+
+  /* Native top-layer modal dialogs */
+  dialog.iq-dialog {
+    color: var(--text-primary);
+    background: transparent;
+    border: 0;
+    padding: 0;
+    inset: 0;
+    margin: auto;
+    max-inline-size: min(94dvw, 1060px);
+    max-block-size: min(92dvh, 860px);
+    overflow: visible;
+  }
+
+  dialog.iq-dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog.iq-dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background: rgb(0 0 0 / 0.78);
+    backdrop-filter: blur(8px);
+  }
+
+  dialog.iq-dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  dialog.iq-drawer {
+    color: var(--text-primary);
+    background: transparent;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    inset: 0;
+    inline-size: 100dvw;
+    block-size: 100dvh;
+    max-inline-size: none;
+    max-block-size: none;
+    overflow: hidden;
+  }
+
+  dialog.iq-drawer:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog.iq-drawer::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background: rgb(0 0 0 / 0.72);
+  }
+
+  dialog.iq-drawer[open] {
+    display: flex;
+  }
+
+  /* Crisp Plex Web range scrubber & volume bar with comfortable hit target */
+  .plex-range {
+    -webkit-appearance: none;
+    appearance: none;
+    inline-size: 100%;
+    block-size: 16px;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .plex-range:disabled {
+    cursor: default;
+    opacity: 0.4;
+  }
+
+  .plex-range::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 999px;
+    background: linear-gradient(
+      to right,
+      var(--plex-gold) 0%,
+      var(--plex-gold) var(--range-progress, 0%),
+      rgb(255 255 255 / 0.18) var(--range-progress, 0%),
+      rgb(255 255 255 / 0.18) 100%
+    );
+  }
+
+  .plex-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    margin-top: -4px;
+    border-radius: 999px;
+    background: #ffffff;
+    border: 2px solid var(--plex-gold);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.55);
+    transition: transform 120ms ease, background-color 120ms ease;
+  }
+
+  .plex-range:hover:not(:disabled)::-webkit-slider-thumb,
+  .plex-range:focus-visible::-webkit-slider-thumb {
+    background: var(--plex-gold);
+    transform: scale(1.16);
+  }
+
+  .plex-range::-moz-range-track {
+    height: 4px;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.18);
+  }
+
+  .plex-range::-moz-range-progress {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--plex-gold);
+  }
+
+  .plex-range::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    background: #ffffff;
+    border: 2px solid var(--plex-gold);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.55);
+    transition: transform 120ms ease, background-color 120ms ease;
+  }
+
+  .plex-range:hover:not(:disabled)::-moz-range-thumb,
+  .plex-range:focus-visible::-moz-range-thumb {
+    background: var(--plex-gold);
+    transform: scale(1.16);
+  }
+
+  .plex-size-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 76px;
+    height: 3px;
+    border-radius: 999px;
+    background: linear-gradient(
+      to right,
+      rgb(255 255 255 / 0.72) 0%,
+      rgb(255 255 255 / 0.72) var(--range-progress, 42%),
+      rgb(255 255 255 / 0.22) var(--range-progress, 42%),
+      rgb(255 255 255 / 0.22) 100%
+    );
+    cursor: pointer;
+  }
+
+  .plex-size-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    background: #eeeeee;
+    border: 0;
+    transition: transform 120ms ease, background-color 120ms ease;
+  }
+
+  .plex-size-slider::-webkit-slider-thumb:hover {
+    background: var(--plex-gold);
+    transform: scale(1.14);
+  }
+
+  .plex-size-slider::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    background: #eeeeee;
+    border: 0;
+  }
+
+  .plex-size-slider::-moz-range-thumb:hover {
+    background: var(--plex-gold);
+  }
+
+  /* Flush full-width Plex Web bottom player bar */
+  .plex-player-bar {
+    background: rgb(20 20 22 / 0.96);
+    border-top: 1px solid rgb(255 255 255 / 0.08);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  }
+
+  .page-title {
+    font-size: clamp(1.25rem, 1.05rem + 0.8vw, 1.65rem);
+    line-height: 1.2;
+  }
+
+  @media (pointer: coarse) {
+    .tap-target {
+      min-inline-size: 40px;
+      min-block-size: 40px;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .obsidian-panel,
+    .plex-panel,
+    .obsidian-card,
+    .plex-surface,
+    .obsidian-control,
+    .plex-btn,
+    .plex-player-bar {
+      border: 1px solid CanvasText;
+    }
+    .obsidian-btn-gold,
+    .plex-btn-gold {
+      border: 2px solid ButtonText;
+    }
+  }
+}
