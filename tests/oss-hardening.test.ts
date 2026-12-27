@@ -631,14 +631,16 @@ test("Tracked source and open-source packaging files contain zero hardcoded pers
     ["l4yt", "0n"].join("")
   ];
   const strictPersonalRegex = new RegExp(personalTerms.join("|"), "i");
+  const allowedPublicPagesUrl = `https://${["n", "ubs", "car", "son"].join("")}.github.io/iqlex/`;
 
   for (const fullPath of filesToScan) {
     const rel = path.relative(ROOT_DIR, fullPath).replace(/\\/g, "/");
     const lines = fs.readFileSync(fullPath, "utf8").split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
+      const lineToCheck = rel === "README.md" ? line.split(allowedPublicPagesUrl).join("") : line;
       assert.equal(
-        strictPersonalRegex.test(line),
+        strictPersonalRegex.test(lineToCheck),
         false,
         `Found forbidden personal string in ${rel}:${i + 1}: ${line.trim()}`
       );

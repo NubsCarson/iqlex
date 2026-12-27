@@ -1,12 +1,16 @@
 # iqlex
 
+Live site (Static On-Chain IQ Mode): **https://nubscarson.github.io/iqlex/**
+
 Hybrid on-chain and self-hosted media server with a Plex-inspired web UI, 100% static IQ Git Pages mode, HTTP 206 byte-range streaming, OpenSubsonic API compatibility, and AES-256-GCM passphrase-locked private vaults.
 
 Zero runtime npm dependencies on the backend. Works out of the box either as a static web app (no backend required) or as a self-hosted local/Docker media server.
 
 ## Modes of Operation
 
-### 1. IQ Git Pages (Static On-Chain Mode, Zero Backend Required)
+### 1. IQ Git Pages / GitHub Pages (Static On-Chain Mode, Zero Backend Required)
+
+Try it live at **https://nubscarson.github.io/iqlex/** (automatically tested, built, and deployed via [`.github/workflows/pages.yml`](.github/workflows/pages.yml) on push to `main`).
 
 Build a 100% static bundle with relative asset paths (`base: './'`):
 
@@ -14,7 +18,7 @@ Build a 100% static bundle with relative asset paths (`base: './'`):
 npm run build:pages
 ```
 
-Deploy `web/dist/` to IQ Git Pages (or any static host):
+Deploy `web/dist/` to GitHub Pages, IQ Git Pages, or any static host:
 
 - Automatically detects static hosting (`VITE_STATIC_PAGES=1` or no reachable `/api/health` backend) and enters **On-Chain IQ Mode**.
 - Fetches live verified SolTube on-chain videos directly from `https://gateway.solanainternet.com` with automatic failover to `https://gateway.iqlabs.dev` using table PDA `DUBycn9gVgKcptCKSWmVAUjBRuaVW9T5h8ja6ZsAouXz`, and streams directly from `/media/<sig>` with gateway failover.
