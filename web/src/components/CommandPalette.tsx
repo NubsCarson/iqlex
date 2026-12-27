@@ -26,6 +26,7 @@ import type {
 interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
+  backendConnected: boolean;
   videos: OnChainMediaItem[];
   artists: ArtistSummary[];
   playableTracks: CatalogTrack[];
@@ -53,6 +54,7 @@ const QUICK_VIEWS: Array<{ view: NavView; title: string; subtitle: string }> = [
 export function CommandPalette({
   open,
   onClose,
+  backendConnected,
   videos,
   artists,
   playableTracks,
@@ -95,6 +97,11 @@ export function CommandPalette({
 
   useEffect(() => {
     if (!open) return;
+    if (!backendConnected) {
+      setSearchedTracks([]);
+      setSearching(false);
+      return;
+    }
     const trimmed = query.trim();
     if (!trimmed) {
       setSearchedTracks(playableTracks.slice(0, 6));
@@ -122,7 +129,7 @@ export function CommandPalette({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [open, query, playableTracks]);
+  }, [backendConnected, open, query, playableTracks]);
 
   const results = useMemo<CommandResult[]>(() => {
     const q = query.trim().toLowerCase();

@@ -172,7 +172,7 @@ export interface LibraryOverviewResponse {
     version: string;
     host: string;
     port: number;
-    mode: "local-only";
+    mode: "local-only" | "on-chain-static";
     solSpent: 0;
   };
   stats: {

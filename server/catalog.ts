@@ -13,6 +13,9 @@ import type {
   SeagateAuditSummary,
   SeagateCatalogFile
 } from "../shared/types.js";
+import { sanitizeAsciiDashes } from "../shared/iq-gateway.js";
+
+export { sanitizeAsciiDashes };
 
 export const MIX_THRESHOLD_BYTES = 15 * 1024 * 1024;
 export const SEAGATE_SSH_HOST = process.env.IQLEX_SSH_HOST || "";
@@ -243,10 +246,6 @@ export function isExcludedContent(fields: ExcludedCheckFields): boolean {
     }
   }
   return candidates.some((value) => extraRegex.test(value));
-}
-
-export function sanitizeAsciiDashes(str: string): string {
-  return str.replace(/[\u2013\u2014]/g, "-");
 }
 
 export function stripInvisibleChars(str: string): string {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpDown,
+  Film,
   ListEnd,
   ListPlus,
   Loader2,
@@ -10,6 +11,7 @@ import {
   Play,
   Plus,
   Search,
+  Server,
   Shuffle,
   Users,
   Volume2,
@@ -27,6 +29,9 @@ interface LibraryViewProps {
   selectedArtist: string;
   onSelectArtist: (artist: string) => void;
   initialArtists: ArtistSummary[];
+  backendConnected: boolean;
+  onOpenSettings: () => void;
+  onOpenVideos: () => void;
   onAddTrackToServer?: (track: CatalogTrack) => void;
 }
 
@@ -46,6 +51,9 @@ export function LibraryView({
   selectedArtist,
   onSelectArtist,
   initialArtists,
+  backendConnected,
+  onOpenSettings,
+  onOpenVideos,
   onAddTrackToServer,
 }: LibraryViewProps) {
   const { currentTrack, isPlaying, isLoading, playTrack, playNext, togglePlay, addToQueue } =
@@ -72,6 +80,14 @@ export function LibraryView({
   }, [artists.length, initialArtists]);
 
   useEffect(() => {
+    if (!backendConnected) {
+      setTracks([]);
+      setTotal(0);
+      setOffset(0);
+      setLoading(false);
+      setError(null);
+      return;
+    }
     let active = true;
     const timer = window.setTimeout(() => {
       setLoading(true);
@@ -102,7 +118,7 @@ export function LibraryView({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [query, selectedArtist, sortBy]);
+  }, [backendConnected, query, selectedArtist, sortBy]);
 
   // Close row overflow menu on outside click, Escape, scroll, or resize
   useEffect(() => {
@@ -205,6 +221,50 @@ export function LibraryView({
     onTabChange('tracks');
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
+
+  if (!backendConnected) {
+    return (
+      <div className="flex flex-col gap-5">
+        <div className="border-b border-white/[0.08] pb-3">
+          <h1 className="text-[18px] font-bold text-white">Music</h1>
+        </div>
+        <section className="plex-panel flex max-w-2xl flex-col items-start gap-4 rounded-[6px] p-6">
+          <div className="flex items-center gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-[6px] border border-[#ebaf00]/30 bg-[#ebaf00]/12 text-[#ebaf00]">
+              <Server className="size-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="text-[16px] font-bold text-white">Connect a Self-Hosted iqlex Server</h2>
+              <p className="text-xs text-white/55">
+                On-Chain IQ Mode streams verified on-chain videos directly without a backend.
+              </p>
+            </div>
+          </div>
+          <p className="text-sm leading-relaxed text-white/65">
+            To browse and stream your personal music library, cover art, and OpenSubsonic endpoints, start your own iqlex server (Docker or local Node.js) and enter its URL in Settings.
+          </p>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="plex-btn-gold inline-flex h-9 items-center gap-1.5 rounded-[4px] px-4 text-xs"
+            >
+              <Server className="size-3.5" aria-hidden="true" />
+              <span>Open Server Settings</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenVideos}
+              className="plex-btn inline-flex h-9 items-center gap-1.5 rounded-[4px] px-3.5 text-xs font-medium text-white/80 hover:text-white"
+            >
+              <Film className="size-3.5 text-[#ebaf00]" aria-hidden="true" />
+              <span>Browse On-Chain Movies &amp; MVs</span>
+            </button>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-5">

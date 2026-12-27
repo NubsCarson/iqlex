@@ -8,7 +8,9 @@ services:
     environment:
       HOST: "0.0.0.0"
       PORT: "4185"
-      IQLEX_MEDIA_DIR: "/media"
+      IQLEX_MEDIA_DIR: "/music"
+      IQLEX_DATA_DIR: "/data"
+      IQ_GATEWAY_URL: "${IQ_GATEWAY_URL:-}"
       IQLEX_VIDEO_DIR: "${IQLEX_VIDEO_DIR:-}"
       IQLEX_PUBLIC_MODE: "${IQLEX_PUBLIC_MODE:-false}"
       IQLEX_API_TOKEN: "${IQLEX_API_TOKEN:-}"
@@ -17,8 +19,8 @@ services:
       IQLEX_WRITE_RPM: "${IQLEX_WRITE_RPM:-60}"
       IQLEX_TRUST_PROXY: "${IQLEX_TRUST_PROXY:-false}"
     volumes:
-      - ./media:/media:ro
-      - iqlex_data:/app/data
+      - ./music:/music:ro
+      - iqlex_data:/data
 
 volumes:
   iqlex_data:

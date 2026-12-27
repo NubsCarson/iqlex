@@ -9,7 +9,7 @@ interface VideosViewProps {
   syncing: boolean;
   onRefresh: () => void;
   onOpenVideo: (video: OnChainMediaItem) => void;
-  onOpenAddPublic: () => void;
+  onOpenAddPublic?: () => void;
   onAddVideoToServer?: (video: OnChainMediaItem) => void;
 }
 
@@ -145,14 +145,16 @@ export function VideosView({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={onOpenAddPublic}
-            className="plex-btn inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[4px] px-3 text-xs font-medium text-white/85"
-          >
-            <Plus className="size-3.5 text-[#ebaf00]" aria-hidden="true" />
-            <span>Add</span>
-          </button>
+          {onOpenAddPublic && (
+            <button
+              type="button"
+              onClick={onOpenAddPublic}
+              className="plex-btn inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[4px] px-3 text-xs font-medium text-white/85"
+            >
+              <Plus className="size-3.5 text-[#ebaf00]" aria-hidden="true" />
+              <span>Add</span>
+            </button>
+          )}
 
           <button
             type="button"

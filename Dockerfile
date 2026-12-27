@@ -26,7 +26,8 @@ WORKDIR /app
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=4185 \
-    IQLEX_MEDIA_DIR=/media
+    IQLEX_MEDIA_DIR=/music \
+    IQLEX_DATA_DIR=/data
 
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
@@ -35,10 +36,11 @@ COPY --from=server-builder /app/dist ./dist
 COPY --from=web-builder /app/web/dist ./web/dist
 COPY scripts ./scripts
 
-RUN mkdir -p /app/data /media && chown -R node:node /app /media
+RUN mkdir -p /music /data && chown -R node:node /app /music /data
 
 USER node
 
+VOLUME ["/music", "/data"]
 EXPOSE 4185
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

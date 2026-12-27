@@ -2,11 +2,14 @@
 .gitignore
 .env
 .env.local
+.env.*.local
 node_modules
 web/node_modules
 dist
 web/dist
 data/*
 !data/.gitkeep
+music
+media
 *.log
 .DS_Store

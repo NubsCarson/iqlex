@@ -3,11 +3,13 @@ dist/
 web/dist/
 .env
 .env.local
-data/seagate-catalog.json
-data/plex-servers.json
+.env.*.local
+data/*.json
 data/art/
 data/cache/
 data/playable/
 data/video-posters/
+music/
+media/
 *.log
 .DS_Store

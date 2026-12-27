@@ -1,31 +1,38 @@
 import fs from "node:fs";
 import type { OnChainMediaItem, OnChainVideosResponse } from "../shared/types.js";
-import { isExcludedContent, sanitizeAsciiDashes } from "./catalog.js";
+import {
+  buildGatewayMediaUrl,
+  buildGatewayTxUrl,
+  cleanVideoTitle,
+  extractArtistFromMediaTitle,
+  fetchGatewayTableRows,
+  FOREVER_MAGNET_BOARD_ID,
+  isSpamOrBrokenVideoBase,
+  normalizeVideoDedupKey,
+  resolveIqGatewayUrls,
+  sanitizeAsciiDashes,
+  scoreVideoByTitle,
+  SOLTUBE_BOARD_ID,
+  type RawForeverMagnetRow,
+  type RawSolTubeRow
+} from "../shared/iq-gateway.js";
+import { isExcludedContent } from "./catalog.js";
 import {
   buildLocalVideoItem,
-  GATEWAY_MEDIA_BASE_URL,
   getDefaultVideoDir,
   LOCAL_VIDEO_LIBRARY,
   matchLocalVideoEntry,
   resolveLocalVideoFileForEntry
 } from "./video-stream.js";
 
-export const FOREVER_MAGNET_BOARD_ID = "H1jcnTCaMhN6fsT81QyvpBLiNfXeeGn8j2LGTNHsd3f4";
-export const SOLTUBE_BOARD_ID = "DUBycn9gVgKcptCKSWmVAUjBRuaVW9T5h8ja6ZsAouXz";
-
-export const FOREVER_MAGNET_TABLE_URL = `https://gateway.solanainternet.com/table/${FOREVER_MAGNET_BOARD_ID}/rows?limit=100`;
-export const SOLTUBE_TABLE_URL = `https://gateway.solanainternet.com/table/${SOLTUBE_BOARD_ID}/rows?limit=50`;
-export { GATEWAY_MEDIA_BASE_URL };
-
-const SPAM_OR_BROKEN_VIDEO_REGEX =
-  /FixTheAudioItDoesNotWorkLostWhenUploaded|IMG_3998|\bmdk\b|Clussy|Epstein|Putin|-4260487735806557476|no_copyright_law|^\s*meow\s*$|^\s*Dog\s*$|^\s*Fox\s*$|Elephant game|Nearly_Indestructable|Cats on a hamster wheel|Monkey martial arts|President of the Republic of Kazakhstan|Ultimate Muscle Roller Legend|supernaturalShit|Terry_AI|catrave|\bnipah\b|Rick Roll Link|BpwfovrRmBhLaVH1|ZZQzvuS9ja7|8d315989bc114fd|Most Realistic Elephant|Odd Outer Atoll|High IQ Dreams|IQ Miku|ukraineCrashedUFO|holdingFacility|MSRBmyDEfNW4Z2qC/i;
-
-export interface RawForeverMagnetRow {
-  __blockTime?: number;
-  __signer?: string;
-  __txSignature?: string;
-  body?: string;
-}
+export {
+  FOREVER_MAGNET_BOARD_ID,
+  normalizeVideoDedupKey,
+  resolveIqGatewayUrls,
+  SOLTUBE_BOARD_ID,
+  type RawForeverMagnetRow,
+  type RawSolTubeRow
+};
 
 export interface DecodedForeverMagnetBody {
   version?: number;
@@ -44,19 +51,6 @@ export interface DecodedForeverMagnetBody {
   };
 }
 
-export interface RawSolTubeRow {
-  __blockTime?: number;
-  __signer?: string;
-  __txSignature?: string;
-  dur?: number;
-  poster?: string;
-  res?: number;
-  size?: number;
-  src?: string;
-  title?: string;
-  who?: string;
-}
-
 export function decodeForeverMagnetBody(rawBody: string | undefined): DecodedForeverMagnetBody | null {
   if (!rawBody || typeof rawBody !== "string") return null;
   try {
@@ -71,40 +65,8 @@ export function decodeForeverMagnetBody(rawBody: string | undefined): DecodedFor
   }
 }
 
-function cleanVideoTitle(raw: string): string {
-  return sanitizeAsciiDashes(raw)
-    .replace(/\.(mp4|webm|mkv|mov)$/i, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-export function normalizeVideoDedupKey(title: string): string {
-  return cleanVideoTitle(title)
-    .toLowerCase()
-    .replace(/\((?:360p|480p|540p|720p|1080p|hd|sd|h\.?264|av1)\)/gi, "")
-    .replace(/['"`]/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
 export function isSpamOrBrokenVideo(title: string, durationSec: number | null): boolean {
-  if (isExcludedContent({ title })) return true;
-  if (SPAM_OR_BROKEN_VIDEO_REGEX.test(title)) return true;
-  if (durationSec !== null && durationSec > 0 && durationSec < 20) return true;
-  return false;
-}
-
-function extractArtistFromMediaTitle(title: string): string | null {
-  const clean = cleanVideoTitle(title);
-  const dash = clean.match(/^(.+?)\s+-\s+(.+)$/);
-  if (dash && dash[1].length <= 40) {
-    return dash[1].trim();
-  }
-  const parenMatch = clean.match(/^(NewJeans|ILLIT|TOOL|Pokemon|Caramella Girls|Ken Carson|Nettspend|NCIS)\b/i);
-  if (parenMatch) {
-    return parenMatch[1];
-  }
-  return null;
+  return isExcludedContent({ title }) || isSpamOrBrokenVideoBase(title, durationSec);
 }
 
 function normalizeCategory(
@@ -121,19 +83,10 @@ function normalizeCategory(
 
 function scoreFeaturedMedia(item: OnChainMediaItem): number {
   const localMatch = matchLocalVideoEntry(item.sourceSig, item.title, item.id);
-  let score = localMatch ? localMatch.featuredRank : 0;
-
   if (!localMatch) {
-    const lower = item.title.toLowerCase();
-    if (lower.includes("pokemon") && lower.includes("1998")) score += 125;
-    if (lower.includes("newjeans") && lower.includes("supernatural")) score += 140;
-    if (lower.includes("illit") && lower.includes("not cute")) score += 130;
-    if (lower.includes("illit") && lower.includes("under arrest")) score += 115;
-    if (lower.includes("tool") && lower.includes("schism")) score += 105;
-    if (lower.includes("tool") && lower.includes("parabola")) score += 90;
-    if (lower.includes("caramelldansen")) score += 85;
+    return scoreVideoByTitle(item);
   }
-
+  let score = localMatch.featuredRank;
   if (item.sources.includes("forever-magnet") && item.sources.includes("soltube")) score += 15;
   if (item.poster) score += 5;
   if ((item.resolution || 0) >= 720) score += 5;
@@ -164,6 +117,7 @@ function enrichItemWithLocalVideo(item: OnChainMediaItem, readyDir: string): voi
 export interface ParseOnChainOptions {
   videoDir?: string;
   readyDir?: string;
+  gatewayUrl?: string;
 }
 
 export function parseAndMergeOnChainRows(
@@ -176,6 +130,7 @@ export function parseAndMergeOnChainRows(
     options.readyDir ??
     getDefaultVideoDir()
   ).trim();
+  const gatewayUrl = options.gatewayUrl ?? resolveIqGatewayUrls(process.env.IQ_GATEWAY_URL)[0];
   const hasLocalVideoDir = Boolean(readyDir && fs.existsSync(readyDir));
   const bySourceSig = new Map<string, OnChainMediaItem>();
 
@@ -208,7 +163,7 @@ export function parseAndMergeOnChainRows(
         existing.manifestVersion = body.version ?? existing.manifestVersion;
         if (tx) {
           existing.solscanUrl = `https://solscan.io/tx/${tx}`;
-          existing.foreverMagnetUrl = `https://gateway.solanainternet.com/tx/${tx}`;
+          existing.foreverMagnetUrl = buildGatewayTxUrl(gatewayUrl, tx);
         }
       }
       continue;
@@ -240,9 +195,9 @@ export function parseAndMergeOnChainRows(
       streamUrl:
         category === "video" || category === "audio"
           ? `/api/video-stream/${encodeURIComponent(id)}`
-          : `${GATEWAY_MEDIA_BASE_URL}/${sourceSig}`,
+          : buildGatewayMediaUrl(gatewayUrl, sourceSig),
       solscanUrl: `https://solscan.io/tx/${tx || sourceSig}`,
-      foreverMagnetUrl: tx ? `https://gateway.solanainternet.com/tx/${tx}` : null,
+      foreverMagnetUrl: tx ? buildGatewayTxUrl(gatewayUrl, tx) : null,
       featured: false
     };
     bySourceSig.set(sourceSig, item);
@@ -444,8 +399,7 @@ export function mergeVerifiedLocalVideos(
 export interface IqSyncOptions {
   ttlMs?: number;
   fetcher?: typeof fetch;
-  foreverMagnetUrl?: string;
-  soltubeUrl?: string;
+  gatewayUrls?: string[];
   videoDir?: string;
   readyDir?: string;
   includeLocalExtras?: boolean;
@@ -454,8 +408,7 @@ export interface IqSyncOptions {
 export class IqSyncService {
   private readonly ttlMs: number;
   private readonly fetcher: typeof fetch;
-  private readonly foreverMagnetUrl: string;
-  private readonly soltubeUrl: string;
+  private readonly explicitGatewayUrls?: string[];
   private readonly explicitVideoDir?: string;
   private readonly includeLocalExtras: boolean;
 
@@ -467,8 +420,8 @@ export class IqSyncService {
   constructor(options: IqSyncOptions = {}) {
     this.ttlMs = options.ttlMs ?? 5 * 60 * 1000;
     this.fetcher = options.fetcher ?? fetch;
-    this.foreverMagnetUrl = options.foreverMagnetUrl ?? FOREVER_MAGNET_TABLE_URL;
-    this.soltubeUrl = options.soltubeUrl ?? SOLTUBE_TABLE_URL;
+    this.explicitGatewayUrls =
+      options.gatewayUrls && options.gatewayUrls.length > 0 ? options.gatewayUrls : undefined;
     this.explicitVideoDir =
       options.videoDir !== undefined
         ? options.videoDir
@@ -484,37 +437,29 @@ export class IqSyncService {
     ).trim();
   }
 
-  private async fetchJsonWithTimeout(url: string, timeoutMs = 10000): Promise<{ rows?: unknown[] }> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await this.fetcher(url, {
-        signal: controller.signal,
-        headers: { accept: "application/json" }
-      });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status} fetching ${url}`);
-      }
-      return (await res.json()) as { rows?: unknown[] };
-    } finally {
-      clearTimeout(timer);
-    }
+  private getGatewayUrls(): string[] {
+    return this.explicitGatewayUrls ?? resolveIqGatewayUrls(process.env.IQ_GATEWAY_URL);
   }
 
   private async performSync(): Promise<void> {
+    const gatewayUrls = this.getGatewayUrls();
     const [fmRes, stRes] = await Promise.allSettled([
-      this.fetchJsonWithTimeout(this.foreverMagnetUrl),
-      this.fetchJsonWithTimeout(this.soltubeUrl)
+      fetchGatewayTableRows<RawForeverMagnetRow>(FOREVER_MAGNET_BOARD_ID, 100, {
+        gatewayUrls,
+        fetcher: this.fetcher
+      }),
+      fetchGatewayTableRows<RawSolTubeRow>(SOLTUBE_BOARD_ID, 50, {
+        gatewayUrls,
+        fetcher: this.fetcher
+      })
     ]);
 
-    const fmRows =
-      fmRes.status === "fulfilled" && Array.isArray(fmRes.value.rows)
-        ? (fmRes.value.rows as RawForeverMagnetRow[])
-        : [];
-    const stRows =
-      stRes.status === "fulfilled" && Array.isArray(stRes.value.rows)
-        ? (stRes.value.rows as RawSolTubeRow[])
-        : [];
+    const fmRows = fmRes.status === "fulfilled" ? fmRes.value.rows : [];
+    const stRows = stRes.status === "fulfilled" ? stRes.value.rows : [];
+    const activeGatewayUrl =
+      (fmRes.status === "fulfilled" ? fmRes.value.gatewayUrl : null) ??
+      (stRes.status === "fulfilled" ? stRes.value.gatewayUrl : null) ??
+      gatewayUrls[0];
 
     const effectiveVideoDir = this.getEffectiveVideoDir();
 
@@ -527,7 +472,10 @@ export class IqSyncService {
       throw new Error("Both Forever Magnet and SolTube gateway requests failed");
     }
 
-    const parsed = parseAndMergeOnChainRows(fmRows, stRows, { videoDir: effectiveVideoDir });
+    const parsed = parseAndMergeOnChainRows(fmRows, stRows, {
+      videoDir: effectiveVideoDir,
+      gatewayUrl: activeGatewayUrl
+    });
     const finalCatalog = this.includeLocalExtras
       ? mergeVerifiedLocalVideos(parsed.videos, parsed.allItems, effectiveVideoDir)
       : parsed;

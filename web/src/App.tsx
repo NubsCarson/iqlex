@@ -3,6 +3,7 @@ import {
   Film,
   Globe,
   Home,
+  Link2,
   Loader2,
   Lock,
   Menu,
@@ -16,10 +17,19 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildStaticOnChainOverview,
+  clearStoredServerUrl,
+  DEFAULT_IQ_GATEWAY_URL,
   fetchAudit,
   fetchLibraryOverview,
   fetchServers,
+  fetchStaticOnChainCatalog,
   fetchVideos,
+  getStoredServerUrl,
+  isStaticPagesBuild,
+  probeIqlexHealth,
+  saveStoredServerUrl,
+  setActiveApiBaseUrl,
 } from '@/api/client';
 import { CommandPalette } from '@/components/CommandPalette';
 import { PlayerDock } from '@/components/PlayerDock';
@@ -31,6 +41,7 @@ import { PlayerProvider, usePlayer } from '@/context/PlayerContext';
 import type {
   AuditResponse,
   CatalogTrack,
+  ConnectionMode,
   LibraryOverviewResponse,
   LibraryTab,
   NavigateOptions,
@@ -75,6 +86,12 @@ function PlexAppShell() {
   const [serverRefreshTick, setServerRefreshTick] = useState(0);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
+  const [connectionMode, setConnectionMode] = useState<ConnectionMode>(
+    isStaticPagesBuild() ? 'on-chain-static' : 'local-server',
+  );
+  const [customServerUrl, setCustomServerUrl] = useState<string>(() => getStoredServerUrl());
+  const [activeGatewayUrl, setActiveGatewayUrl] = useState<string>(DEFAULT_IQ_GATEWAY_URL);
+
   const [overview, setOverview] = useState<LibraryOverviewResponse | null>(null);
   const [videosData, setVideosData] = useState<OnChainVideosResponse | null>(null);
   const [auditData, setAuditData] = useState<AuditResponse | null>(null);
@@ -97,6 +114,9 @@ function PlexAppShell() {
   const [toast, setToast] = useState<string | null>(null);
   const mobileDrawerRef = useRef<HTMLDialogElement>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const connSeqRef = useRef(0);
+
+  const backendConnected = connectionMode !== 'on-chain-static';
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -144,42 +164,164 @@ function PlexAppShell() {
   }, [mobileNavOpen]);
 
   const reloadServers = useCallback(async () => {
+    if (!backendConnected) return;
     try {
       const res = await fetchServers();
       setServers(res.servers);
     } catch {
       // Non-fatal if /api/servers is temporarily unavailable
     }
+  }, [backendConnected]);
+
+  const loadBackendData = useCallback(
+    async (mode: 'local-server' | 'custom-server', baseUrl: string, seq: number) => {
+      setActiveApiBaseUrl(baseUrl);
+      const [libRes, vidRes, audRes, srvRes] = await Promise.all([
+        fetchLibraryOverview(),
+        fetchVideos(false),
+        fetchAudit().catch(() => null),
+        fetchServers().catch(() => ({
+          servers: [],
+          counts: { public: 0, privateEncrypted: 0 },
+        })),
+      ]);
+      if (connSeqRef.current !== seq) return;
+      setConnectionMode(mode);
+      setBootError(null);
+      setOverview(libRes);
+      setVideosData(vidRes);
+      setAuditData(audRes);
+      setServers(srvRes.servers);
+      setUnlockTokens({});
+      seedQueue(libRes.playableTracks);
+    },
+    [seedQueue],
+  );
+
+  const loadStaticOnChainData = useCallback(async (seq: number) => {
+    setActiveApiBaseUrl('');
+    const staticVideos = await fetchStaticOnChainCatalog();
+    if (connSeqRef.current !== seq) return;
+    setConnectionMode('on-chain-static');
+    setActiveGatewayUrl(staticVideos.gatewayUrl);
+    setBootError(null);
+    setOverview(buildStaticOnChainOverview(staticVideos));
+    setVideosData(staticVideos);
+    setAuditData(null);
+    setServers([]);
+    setUnlockTokens({});
+    setView((prev) => (prev === 'server' ? 'home' : prev));
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      fetchLibraryOverview(),
-      fetchVideos(false),
-      fetchAudit().catch(() => null),
-      fetchServers().catch(() => ({
-        servers: [],
-        counts: { public: 0, privateEncrypted: 0 },
-      })),
-    ])
-      .then(([libRes, vidRes, audRes, srvRes]) => {
-        if (!active) return;
-        setOverview(libRes);
-        setVideosData(vidRes);
-        setAuditData(audRes);
-        setServers(srvRes.servers);
-        seedQueue(libRes.playableTracks);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setBootError(err instanceof Error ? err.message : 'Unable to connect to iqlex server');
-      });
+  const bootstrapConnection = useCallback(async () => {
+    const seq = ++connSeqRef.current;
+    setBootError(null);
+    const storedUrl = getStoredServerUrl();
+    setCustomServerUrl(storedUrl);
 
-    return () => {
-      active = false;
-    };
-  }, [seedQueue]);
+    if (storedUrl) {
+      const health = await probeIqlexHealth(storedUrl, 4000);
+      if (connSeqRef.current !== seq) return;
+      if (health.ok) {
+        try {
+          await loadBackendData('custom-server', storedUrl, seq);
+          return;
+        } catch {
+          // Fall through to On-Chain IQ Mode below
+        }
+      }
+      try {
+        await loadStaticOnChainData(seq);
+        if (connSeqRef.current === seq) {
+          notify('Saved server unreachable; using On-Chain IQ Mode');
+        }
+        return;
+      } catch (err) {
+        if (connSeqRef.current === seq) {
+          setBootError(
+            err instanceof Error ? err.message : 'Unable to reach saved server or IQ gateway',
+          );
+        }
+        return;
+      }
+    }
+
+    if (!isStaticPagesBuild()) {
+      const localHealth = await probeIqlexHealth('', 2500);
+      if (connSeqRef.current !== seq) return;
+      if (localHealth.ok) {
+        try {
+          await loadBackendData('local-server', '', seq);
+          return;
+        } catch {
+          // Fall through to On-Chain IQ Mode below
+        }
+      }
+    }
+
+    try {
+      await loadStaticOnChainData(seq);
+    } catch (err) {
+      if (connSeqRef.current === seq) {
+        setBootError(err instanceof Error ? err.message : 'Unable to connect to IQ gateway');
+      }
+    }
+  }, [loadBackendData, loadStaticOnChainData, notify]);
+
+  useEffect(() => {
+    void bootstrapConnection();
+  }, [bootstrapConnection]);
+
+  const handleConnectCustomServer = useCallback(
+    async (rawUrl: string): Promise<{ ok: true; url: string } | { ok: false; error: string }> => {
+      const health = await probeIqlexHealth(rawUrl, 5000);
+      if (!health.ok) {
+        return health;
+      }
+      const seq = ++connSeqRef.current;
+      try {
+        const normalized = saveStoredServerUrl(rawUrl);
+        setCustomServerUrl(normalized);
+        await loadBackendData('custom-server', normalized, seq);
+        notify(`Connected to ${normalized}`);
+        return { ok: true, url: normalized };
+      } catch (err) {
+        clearStoredServerUrl();
+        setCustomServerUrl('');
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Failed to load library from server',
+        };
+      }
+    },
+    [loadBackendData, notify],
+  );
+
+  const handleDisconnectCustomServer = useCallback(async () => {
+    const seq = ++connSeqRef.current;
+    pause();
+    clearStoredServerUrl();
+    setCustomServerUrl('');
+    if (!isStaticPagesBuild()) {
+      const localHealth = await probeIqlexHealth('', 2500);
+      if (connSeqRef.current !== seq) return;
+      if (localHealth.ok) {
+        await loadBackendData('local-server', '', seq);
+        notify('Switched to local backend');
+        return;
+      }
+    }
+    try {
+      await loadStaticOnChainData(seq);
+      if (connSeqRef.current === seq) {
+        notify('Switched to On-Chain IQ Mode');
+      }
+    } catch (err) {
+      if (connSeqRef.current === seq) {
+        setBootError(err instanceof Error ? err.message : 'Unable to reach IQ gateway');
+      }
+    }
+  }, [loadBackendData, loadStaticOnChainData, notify, pause]);
 
   const navigate = useCallback((nextView: NavView, opts?: NavigateOptions) => {
     setView(nextView);
@@ -199,12 +341,19 @@ function PlexAppShell() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
-  const openServer = useCallback((serverId: string) => {
-    setActiveServerId(serverId);
-    setView('server');
-    setMobileNavOpen(false);
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  }, []);
+  const openServer = useCallback(
+    (serverId: string) => {
+      if (!backendConnected) {
+        navigate('settings');
+        return;
+      }
+      setActiveServerId(serverId);
+      setView('server');
+      setMobileNavOpen(false);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    [backendConnected, navigate],
+  );
 
   const handleOpenVideo = useCallback(
     (video: OnChainMediaItem) => {
@@ -217,15 +366,23 @@ function PlexAppShell() {
   const handleSyncVideos = useCallback(async () => {
     setSyncingVideos(true);
     try {
-      const fresh = await fetchVideos(true);
-      setVideosData(fresh);
-      notify(`Library refreshed (${fresh.videoCount} videos)`);
+      if (backendConnected) {
+        const fresh = await fetchVideos(true);
+        setVideosData(fresh);
+        notify(`Library refreshed (${fresh.videoCount} videos)`);
+      } else {
+        const fresh = await fetchStaticOnChainCatalog();
+        setActiveGatewayUrl(fresh.gatewayUrl);
+        setVideosData(fresh);
+        setOverview(buildStaticOnChainOverview(fresh));
+        notify(`On-chain catalog refreshed (${fresh.videoCount} videos)`);
+      }
     } catch (err) {
       notify(err instanceof Error ? `Refresh failed: ${err.message}` : 'Refresh failed');
     } finally {
       setSyncingVideos(false);
     }
-  }, [notify]);
+  }, [backendConnected, notify]);
 
   const orderedServers = useMemo(
     () => [
@@ -301,68 +458,88 @@ function PlexAppShell() {
             </p>
           )}
           <ul role="list" className="flex flex-col">
-            {orderedServers.map((srv) => {
-              const active = view === 'server' && activeServerId === srv.id;
-              const unlocked = Boolean(unlockTokens[srv.id]);
-              return (
-                <li key={srv.id}>
+            {backendConnected ? (
+              <>
+                {orderedServers.map((srv) => {
+                  const active = view === 'server' && activeServerId === srv.id;
+                  const unlocked = Boolean(unlockTokens[srv.id]);
+                  return (
+                    <li key={srv.id}>
+                      <button
+                        type="button"
+                        onClick={() => openServer(srv.id)}
+                        aria-current={active ? 'page' : undefined}
+                        title={collapsed ? srv.name : undefined}
+                        className={`flex h-10 w-full items-center justify-between gap-2 px-5 text-left text-[14px] transition-colors ${
+                          active
+                            ? 'font-medium text-[#ebaf00]'
+                            : 'font-normal text-white/70 hover:bg-white/[0.05] hover:text-white'
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-4">
+                          {srv.mode === 'private_encrypted' ? (
+                            unlocked ? (
+                              <Unlock
+                                className={`size-[18px] shrink-0 stroke-[1.7] ${
+                                  active ? 'text-[#ebaf00]' : 'text-emerald-400/90'
+                                }`}
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Lock
+                                className={`size-[18px] shrink-0 stroke-[1.7] ${
+                                  active ? 'text-[#ebaf00]' : 'text-white/70'
+                                }`}
+                                aria-hidden="true"
+                              />
+                            )
+                          ) : (
+                            <Globe
+                              className={`size-[18px] shrink-0 stroke-[1.7] ${
+                                active ? 'text-[#ebaf00]' : 'text-white/70'
+                              }`}
+                              aria-hidden="true"
+                            />
+                          )}
+                          {!collapsed && <span className="truncate">{srv.name}</span>}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+
+                <li>
                   <button
                     type="button"
-                    onClick={() => openServer(srv.id)}
-                    aria-current={active ? 'page' : undefined}
-                    title={collapsed ? srv.name : undefined}
-                    className={`flex h-10 w-full items-center justify-between gap-2 px-5 text-left text-[14px] transition-colors ${
-                      active
-                        ? 'font-medium text-[#ebaf00]'
-                        : 'font-normal text-white/70 hover:bg-white/[0.05] hover:text-white'
-                    }`}
+                    onClick={() => {
+                      setMobileNavOpen(false);
+                      setCreateServerOpen(true);
+                    }}
+                    title={collapsed ? 'Your Media' : undefined}
+                    className="flex h-10 w-full items-center gap-4 px-5 text-left text-[14px] text-white/70 transition-colors hover:bg-white/[0.05] hover:text-white"
                   >
-                    <span className="flex min-w-0 items-center gap-4">
-                      {srv.mode === 'private_encrypted' ? (
-                        unlocked ? (
-                          <Unlock
-                            className={`size-[18px] shrink-0 stroke-[1.7] ${
-                              active ? 'text-[#ebaf00]' : 'text-emerald-400/90'
-                            }`}
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <Lock
-                            className={`size-[18px] shrink-0 stroke-[1.7] ${
-                              active ? 'text-[#ebaf00]' : 'text-white/70'
-                            }`}
-                            aria-hidden="true"
-                          />
-                        )
-                      ) : (
-                        <Globe
-                          className={`size-[18px] shrink-0 stroke-[1.7] ${
-                            active ? 'text-[#ebaf00]' : 'text-white/70'
-                          }`}
-                          aria-hidden="true"
-                        />
-                      )}
-                      {!collapsed && <span className="truncate">{srv.name}</span>}
-                    </span>
+                    <Plus className="size-[19px] shrink-0 stroke-[1.7]" aria-hidden="true" />
+                    {!collapsed && <span className="truncate">Your Media</span>}
                   </button>
                 </li>
-              );
-            })}
-
-            <li>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileNavOpen(false);
-                  setCreateServerOpen(true);
-                }}
-                title={collapsed ? 'Your Media' : undefined}
-                className="flex h-10 w-full items-center gap-4 px-5 text-left text-[14px] text-white/70 transition-colors hover:bg-white/[0.05] hover:text-white"
-              >
-                <Plus className="size-[19px] shrink-0 stroke-[1.7]" aria-hidden="true" />
-                {!collapsed && <span className="truncate">Your Media</span>}
-              </button>
-            </li>
+              </>
+            ) : (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => navigate('settings')}
+                  title={collapsed ? 'Connect Server' : undefined}
+                  className={`flex h-10 w-full items-center gap-4 px-5 text-left text-[14px] transition-colors ${
+                    view === 'settings'
+                      ? 'font-medium text-[#ebaf00]'
+                      : 'text-white/70 hover:bg-white/[0.05] hover:text-white'
+                  }`}
+                >
+                  <Link2 className="size-[18px] shrink-0 stroke-[1.7]" aria-hidden="true" />
+                  {!collapsed && <span className="truncate">Connect Server</span>}
+                </button>
+              </li>
+            )}
           </ul>
         </section>
       </div>
@@ -429,8 +606,20 @@ function PlexAppShell() {
           <kbd className="hidden shrink-0 font-mono text-[11px] text-white/40 sm:inline">⌘K</kbd>
         </button>
 
-        {/* Right: Authentic Plex Utility Buttons Only */}
+        {/* Right: Authentic Plex Utility Buttons */}
         <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
+          {connectionMode === 'on-chain-static' && (
+            <button
+              type="button"
+              onClick={() => navigate('settings')}
+              title="On-Chain IQ Mode (click to connect a self-hosted server)"
+              className="hidden h-7 items-center gap-1.5 rounded-full border border-[#ebaf00]/35 bg-[#ebaf00]/12 px-2.5 text-[11px] font-medium text-[#ebaf00] transition-colors hover:bg-[#ebaf00]/20 sm:inline-flex"
+            >
+              <Globe className="size-3" aria-hidden="true" />
+              <span>On-Chain IQ</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => void handleSyncVideos()}
@@ -445,15 +634,17 @@ function PlexAppShell() {
             />
           </button>
 
-          <button
-            type="button"
-            onClick={() => setAddModalState({ open: true, serverId: 'srv_global_public' })}
-            title="Add Media"
-            aria-label="Add Media"
-            className="flex size-8 items-center justify-center rounded-[4px] text-white/70 transition-colors hover:text-white"
-          >
-            <Plus className="size-[19px] stroke-[1.8]" aria-hidden="true" />
-          </button>
+          {backendConnected && (
+            <button
+              type="button"
+              onClick={() => setAddModalState({ open: true, serverId: 'srv_global_public' })}
+              title="Add Media"
+              aria-label="Add Media"
+              className="flex size-8 items-center justify-center rounded-[4px] text-white/70 transition-colors hover:text-white"
+            >
+              <Plus className="size-[19px] stroke-[1.8]" aria-hidden="true" />
+            </button>
+          )}
 
           <button
             type="button"
@@ -468,15 +659,17 @@ function PlexAppShell() {
             <Wrench className="size-[17px] stroke-[1.75]" aria-hidden="true" />
           </button>
 
-          <button
-            type="button"
-            onClick={() => openServer('srv_global_public')}
-            title="Global Library"
-            aria-label="Open Global Library"
-            className="ml-1 flex size-7 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25"
-          >
-            <User className="size-3.5" aria-hidden="true" />
-          </button>
+          {backendConnected && (
+            <button
+              type="button"
+              onClick={() => openServer('srv_global_public')}
+              title="Global Library"
+              aria-label="Open Global Library"
+              className="ml-1 flex size-7 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25"
+            >
+              <User className="size-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
       </header>
 
@@ -519,11 +712,11 @@ function PlexAppShell() {
               role="alert"
               className="plex-panel flex max-w-xl flex-col items-start gap-3 rounded-[6px] p-6"
             >
-              <h1 className="text-base font-bold text-white">Unable to reach iqlex server</h1>
+              <h1 className="text-base font-bold text-white">Unable to load media catalog</h1>
               <p className="text-sm text-white/65">{bootError}</p>
               <button
                 type="button"
-                onClick={() => window.location.reload()}
+                onClick={() => void bootstrapConnection()}
                 className="plex-btn-gold rounded-[4px] px-4 py-2 text-xs"
               >
                 Retry Connection
@@ -540,6 +733,7 @@ function PlexAppShell() {
                 <HomeView
                   overview={overview}
                   videos={videosList}
+                  backendConnected={backendConnected}
                   onNavigate={navigate}
                   onOpenVideo={handleOpenVideo}
                 />
@@ -552,12 +746,18 @@ function PlexAppShell() {
                   selectedArtist={libraryArtist}
                   onSelectArtist={setLibraryArtist}
                   initialArtists={overview.topArtists}
-                  onAddTrackToServer={(track) =>
-                    setAddModalState({
-                      open: true,
-                      serverId: 'srv_global_public',
-                      track,
-                    })
+                  backendConnected={backendConnected}
+                  onOpenSettings={() => navigate('settings')}
+                  onOpenVideos={() => navigate('videos')}
+                  onAddTrackToServer={
+                    backendConnected
+                      ? (track) =>
+                          setAddModalState({
+                            open: true,
+                            serverId: 'srv_global_public',
+                            track,
+                          })
+                      : undefined
                   }
                 />
               )}
@@ -568,15 +768,20 @@ function PlexAppShell() {
                   syncing={syncingVideos}
                   onRefresh={() => void handleSyncVideos()}
                   onOpenVideo={handleOpenVideo}
-                  onOpenAddPublic={() =>
-                    setAddModalState({ open: true, serverId: 'srv_global_public' })
+                  onOpenAddPublic={
+                    backendConnected
+                      ? () => setAddModalState({ open: true, serverId: 'srv_global_public' })
+                      : undefined
                   }
-                  onAddVideoToServer={(video) =>
-                    setAddModalState({
-                      open: true,
-                      serverId: 'srv_global_public',
-                      video,
-                    })
+                  onAddVideoToServer={
+                    backendConnected
+                      ? (video) =>
+                          setAddModalState({
+                            open: true,
+                            serverId: 'srv_global_public',
+                            video,
+                          })
+                      : undefined
                   }
                 />
               )}
@@ -586,10 +791,15 @@ function PlexAppShell() {
                   overview={overview}
                   videosCount={videosList.length}
                   auditData={auditData}
+                  connectionMode={connectionMode}
+                  customServerUrl={customServerUrl}
+                  activeGatewayUrl={activeGatewayUrl}
+                  onConnectServer={handleConnectCustomServer}
+                  onDisconnectServer={handleDisconnectCustomServer}
                 />
               )}
 
-              {view === 'server' && (
+              {view === 'server' && backendConnected && (
                 <ServerView
                   serverId={activeServerId}
                   servers={orderedServers}
@@ -634,59 +844,68 @@ function PlexAppShell() {
       <VideoTheaterModal
         video={activeVideo}
         onClose={() => setActiveVideo(null)}
-        onAddToServer={(video) => {
-          setActiveVideo(null);
-          setAddModalState({
-            open: true,
-            serverId: 'srv_global_public',
-            video,
-          });
-        }}
+        onAddToServer={
+          backendConnected
+            ? (video) => {
+                setActiveVideo(null);
+                setAddModalState({
+                  open: true,
+                  serverId: 'srv_global_public',
+                  video,
+                });
+              }
+            : undefined
+        }
       />
 
       <CommandPalette
         open={cmdOpen}
         onClose={() => setCmdOpen(false)}
+        backendConnected={backendConnected}
         videos={videosList}
         artists={overview?.topArtists ?? []}
         playableTracks={overview?.playableTracks ?? []}
-        servers={orderedServers}
+        servers={backendConnected ? orderedServers : []}
         onNavigate={navigate}
-        onOpenServer={openServer}
+        onOpenServer={backendConnected ? openServer : undefined}
         onPlayTrack={(track, list) => playTrack(track, list)}
         onOpenVideo={handleOpenVideo}
       />
 
-      <CreateServerModal
-        open={createServerOpen}
-        onClose={() => setCreateServerOpen(false)}
-        onCreated={(server, token) => {
-          if (token) {
-            setUnlockTokens((prev) => ({ ...prev, [server.id]: token }));
-          }
-          void reloadServers();
-          openServer(server.id);
-          notify(`Created "${server.name}"`);
-        }}
-      />
+      {backendConnected && (
+        <>
+          <CreateServerModal
+            open={createServerOpen}
+            onClose={() => setCreateServerOpen(false)}
+            onCreated={(server, token) => {
+              if (token) {
+                setUnlockTokens((prev) => ({ ...prev, [server.id]: token }));
+              }
+              void reloadServers();
+              openServer(server.id);
+              notify(`Created "${server.name}"`);
+            }}
+          />
 
-      <AddToServerModal
-        open={addModalState.open}
-        servers={servers}
-        unlockTokens={unlockTokens}
-        defaultServerId={addModalState.serverId}
-        prefillTrack={addModalState.track}
-        prefillVideo={addModalState.video}
-        playableTracks={overview?.playableTracks ?? []}
-        videos={videosList}
-        onClose={() => setAddModalState({ open: false })}
-        onAdded={(srvId, itemTitle) => {
-          void reloadServers();
-          setServerRefreshTick((t) => t + 1);
-          notify(`Added "${itemTitle}"`);
-          openServer(srvId);
-        }}
-      />
+          <AddToServerModal
+            open={addModalState.open}
+            servers={servers}
+            unlockTokens={unlockTokens}
+            defaultServerId={addModalState.serverId}
+            prefillTrack={addModalState.track}
+            prefillVideo={addModalState.video}
+            playableTracks={overview?.playableTracks ?? []}
+            videos={videosList}
+            onClose={() => setAddModalState({ open: false })}
+            onAdded={(srvId, itemTitle) => {
+              void reloadServers();
+              setServerRefreshTick((t) => t + 1);
+              notify(`Added "${itemTitle}"`);
+              openServer(srvId);
+            }}
+          />
+        </>
+      )}
     </div>
   );
 }

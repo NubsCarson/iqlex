@@ -4,8 +4,10 @@ import {
   ChevronRight,
   Film,
   Loader2,
+  Music2,
   Pause,
   Play,
+  Server,
   Volume2,
 } from 'lucide-react';
 import { TrackArtwork } from '@/components/TrackArtwork';
@@ -24,6 +26,7 @@ import type {
 interface HomeViewProps {
   overview: LibraryOverviewResponse;
   videos: OnChainMediaItem[];
+  backendConnected: boolean;
   onNavigate: (view: NavView, opts?: NavigateOptions) => void;
   onOpenVideo: (video: OnChainMediaItem) => void;
 }
@@ -83,6 +86,7 @@ const POSTER_SCALE_MAX = 1.25;
 export function HomeView({
   overview,
   videos,
+  backendConnected,
   onNavigate,
   onOpenVideo,
 }: HomeViewProps) {
@@ -239,62 +243,86 @@ export function HomeView({
         </div>
       </section>
 
-      {/* Hub 2: Recently Added Music (1:1 Borderless Square Real Cover Art) */}
-      <section className="flex flex-col gap-2">
-        <div className="flex items-end justify-between gap-2">
-          <div>
-            <button
-              type="button"
-              onClick={() => onNavigate('library')}
-              className="text-left text-[20px] leading-tight font-bold text-white hover:underline"
-            >
-              Recently Added Music
-            </button>
-            <p className="mt-0.5 text-[13px] font-medium text-white/50">Music</p>
+      {/* Hub 2: Recently Added Music or Self-Hosted Server Connect Prompt */}
+      {recentMusic.length > 0 ? (
+        <section className="flex flex-col gap-2">
+          <div className="flex items-end justify-between gap-2">
+            <div>
+              <button
+                type="button"
+                onClick={() => onNavigate('library')}
+                className="text-left text-[20px] leading-tight font-bold text-white hover:underline"
+              >
+                Recently Added Music
+              </button>
+              <p className="mt-0.5 text-[13px] font-medium text-white/50">Music</p>
+            </div>
+
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => scrollRow(musicRowRef, -1)}
+                disabled={!musicEdges.canLeft}
+                aria-label="Scroll music left"
+                className="flex size-8 items-center justify-center rounded-[4px] text-white/65 transition-colors hover:bg-white/[0.06] hover:text-white disabled:pointer-events-none disabled:opacity-25"
+              >
+                <ChevronLeft className="size-5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollRow(musicRowRef, 1)}
+                disabled={!musicEdges.canRight}
+                aria-label="Scroll music right"
+                className="flex size-8 items-center justify-center rounded-[4px] text-white/65 transition-colors hover:bg-white/[0.06] hover:text-white disabled:pointer-events-none disabled:opacity-25"
+              >
+                <ChevronRight className="size-5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-0.5">
-            <button
-              type="button"
-              onClick={() => scrollRow(musicRowRef, -1)}
-              disabled={!musicEdges.canLeft}
-              aria-label="Scroll music left"
-              className="flex size-8 items-center justify-center rounded-[4px] text-white/65 transition-colors hover:bg-white/[0.06] hover:text-white disabled:pointer-events-none disabled:opacity-25"
-            >
-              <ChevronLeft className="size-5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollRow(musicRowRef, 1)}
-              disabled={!musicEdges.canRight}
-              aria-label="Scroll music right"
-              className="flex size-8 items-center justify-center rounded-[4px] text-white/65 transition-colors hover:bg-white/[0.06] hover:text-white disabled:pointer-events-none disabled:opacity-25"
-            >
-              <ChevronRight className="size-5" aria-hidden="true" />
-            </button>
+          <div
+            ref={musicRowRef}
+            className="no-scrollbar -mx-2 flex gap-4 overflow-x-auto px-2 pt-2 pb-3"
+          >
+            {recentMusic.map((track) => (
+              <PlexSquareTrackTile
+                key={track.id}
+                track={track}
+                width={albumCardWidth}
+                isCurrent={currentTrack?.id === track.id}
+                isPlaying={currentTrack?.id === track.id && isPlaying}
+                isLoading={currentTrack?.id === track.id && isLoading}
+                onPlay={() => {
+                  if (currentTrack?.id === track.id) togglePlay();
+                  else playTrack(track, recentMusic);
+                }}
+              />
+            ))}
           </div>
-        </div>
-
-        <div
-          ref={musicRowRef}
-          className="no-scrollbar -mx-2 flex gap-4 overflow-x-auto px-2 pt-2 pb-3"
-        >
-          {recentMusic.map((track) => (
-            <PlexSquareTrackTile
-              key={track.id}
-              track={track}
-              width={albumCardWidth}
-              isCurrent={currentTrack?.id === track.id}
-              isPlaying={currentTrack?.id === track.id && isPlaying}
-              isLoading={currentTrack?.id === track.id && isLoading}
-              onPlay={() => {
-                if (currentTrack?.id === track.id) togglePlay();
-                else playTrack(track, recentMusic);
-              }}
-            />
-          ))}
-        </div>
-      </section>
+        </section>
+      ) : !backendConnected ? (
+        <section className="plex-panel flex flex-col items-start justify-between gap-4 rounded-[6px] p-5 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-3.5">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-[6px] border border-[#ebaf00]/30 bg-[#ebaf00]/12 text-[#ebaf00]">
+              <Music2 className="size-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="text-[15px] font-bold text-white">Personal Music Library &amp; OpenSubsonic</h2>
+              <p className="mt-0.5 text-xs leading-relaxed text-white/60">
+                You are browsing live on-chain IQ videos with zero backend required. Connect a self-hosted iqlex server in Settings to stream your personal music library and private encrypted vaults.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('settings')}
+            className="plex-btn-gold inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[4px] px-4 text-xs"
+          >
+            <Server className="size-3.5" aria-hidden="true" />
+            <span>Connect Server</span>
+          </button>
+        </section>
+      ) : null}
 
       {/* Hub 3: Artists (1:1 Circular Plex Artist Cards with Real Cover Art) */}
       {featuredArtists.length > 0 && (

@@ -5,6 +5,11 @@ import { Readable } from "node:stream";
 import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
 import { fileURLToPath } from "node:url";
 import type { OnChainMediaItem } from "../shared/types.js";
+import {
+  buildGatewayMediaUrl,
+  isValidSourceSig,
+  resolveIqGatewayUrls
+} from "../shared/iq-gateway.js";
 import { parseByteRangeHeader } from "./streaming.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -27,7 +32,6 @@ export const DEFAULT_SOLTUBE_POSTERS_DIR = DEFAULT_SOLTUBE_READY_DIR
   ? path.join(DEFAULT_SOLTUBE_READY_DIR, "posters")
   : "";
 export const DEFAULT_VIDEO_POSTERS_DIR = path.join(ROOT_DIR, "data", "video-posters");
-export const GATEWAY_MEDIA_BASE_URL = "https://gateway.solanainternet.com/media";
 
 export interface LocalVideoEntry {
   slug: string;
@@ -561,75 +565,85 @@ export async function proxyGatewayVideoStream(
   req: IncomingMessage,
   res: ServerResponse,
   sourceSig: string,
-  options: { timeoutMs?: number; fetcher?: typeof fetch } = {}
+  options: { timeoutMs?: number; fetcher?: typeof fetch; gatewayUrls?: string[] } = {}
 ): Promise<boolean> {
-  if (!/^[A-Za-z0-9]{16,128}$/.test(sourceSig)) {
+  if (!isValidSourceSig(sourceSig)) {
     return false;
   }
 
   const timeoutMs = options.timeoutMs ?? 15_000;
   const fetcher = options.fetcher ?? fetch;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const gateways =
+    options.gatewayUrls && options.gatewayUrls.length > 0
+      ? options.gatewayUrls
+      : resolveIqGatewayUrls(process.env.IQ_GATEWAY_URL);
 
   const forwardHeaders: Record<string, string> = {};
   if (typeof req.headers.range === "string" && req.headers.range.trim()) {
     forwardHeaders.Range = req.headers.range;
   }
 
-  try {
-    const upstream = await fetcher(`${GATEWAY_MEDIA_BASE_URL}/${sourceSig}`, {
-      method: req.method === "HEAD" ? "HEAD" : "GET",
-      headers: forwardHeaders,
-      signal: controller.signal
-    });
+  for (const gatewayUrl of gateways) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-    const contentType = upstream.headers.get("content-type") || "video/mp4";
-    if (
-      (upstream.status !== 200 && upstream.status !== 206) ||
-      contentType.includes("application/json") ||
-      contentType.includes("text/html")
-    ) {
-      clearTimeout(timer);
-      return false;
-    }
+    try {
+      const upstream = await fetcher(buildGatewayMediaUrl(gatewayUrl, sourceSig), {
+        method: req.method === "HEAD" ? "HEAD" : "GET",
+        headers: forwardHeaders,
+        signal: controller.signal
+      });
 
-    const responseHeaders: Record<string, string> = {
-      "Content-Type": contentType.startsWith("video/") ? contentType : "video/mp4",
-      "Accept-Ranges": upstream.headers.get("accept-ranges") || "bytes",
-      "Cache-Control": "public, max-age=1800",
-      "X-Iqlex-Video-Source": "gateway-proxy"
-    };
-    const contentLength = upstream.headers.get("content-length");
-    if (contentLength) responseHeaders["Content-Length"] = contentLength;
-    const contentRange = upstream.headers.get("content-range");
-    if (contentRange) responseHeaders["Content-Range"] = contentRange;
+      const contentType = upstream.headers.get("content-type") || "video/mp4";
+      if (
+        (upstream.status !== 200 && upstream.status !== 206) ||
+        contentType.includes("application/json") ||
+        contentType.includes("text/html")
+      ) {
+        clearTimeout(timer);
+        upstream.body?.cancel().catch(() => {});
+        continue;
+      }
 
-    res.writeHead(upstream.status, responseHeaders);
+      const responseHeaders: Record<string, string> = {
+        "Content-Type": contentType.startsWith("video/") ? contentType : "video/mp4",
+        "Accept-Ranges": upstream.headers.get("accept-ranges") || "bytes",
+        "Cache-Control": "public, max-age=1800",
+        "X-Iqlex-Video-Source": "gateway-proxy",
+        "X-Iqlex-Gateway": gatewayUrl
+      };
+      const contentLength = upstream.headers.get("content-length");
+      if (contentLength) responseHeaders["Content-Length"] = contentLength;
+      const contentRange = upstream.headers.get("content-range");
+      if (contentRange) responseHeaders["Content-Range"] = contentRange;
 
-    if (req.method === "HEAD" || !upstream.body) {
-      clearTimeout(timer);
-      res.end();
+      res.writeHead(upstream.status, responseHeaders);
+
+      if (req.method === "HEAD" || !upstream.body) {
+        clearTimeout(timer);
+        res.end();
+        return true;
+      }
+
+      const nodeStream = Readable.fromWeb(upstream.body as unknown as NodeWebReadableStream);
+      nodeStream.on("error", () => {
+        clearTimeout(timer);
+        if (!res.writableEnded) res.end();
+      });
+      nodeStream.on("end", () => clearTimeout(timer));
+      res.on("close", () => {
+        clearTimeout(timer);
+        controller.abort();
+        nodeStream.destroy();
+      });
+      nodeStream.pipe(res);
       return true;
+    } catch {
+      clearTimeout(timer);
     }
-
-    const nodeStream = Readable.fromWeb(upstream.body as unknown as NodeWebReadableStream);
-    nodeStream.on("error", () => {
-      clearTimeout(timer);
-      if (!res.writableEnded) res.end();
-    });
-    nodeStream.on("end", () => clearTimeout(timer));
-    res.on("close", () => {
-      clearTimeout(timer);
-      controller.abort();
-      nodeStream.destroy();
-    });
-    nodeStream.pipe(res);
-    return true;
-  } catch {
-    clearTimeout(timer);
-    return false;
   }
+
+  return false;
 }
 
 export async function handleVideoStreamRequest(
@@ -637,7 +651,13 @@ export async function handleVideoStreamRequest(
   res: ServerResponse,
   idOrSig: string,
   iqSync: VideoStreamLookup,
-  options: { videoDir?: string; readyDir?: string; timeoutMs?: number; fetcher?: typeof fetch } = {}
+  options: {
+    videoDir?: string;
+    readyDir?: string;
+    timeoutMs?: number;
+    fetcher?: typeof fetch;
+    gatewayUrls?: string[];
+  } = {}
 ): Promise<boolean> {
   const readyDir = (
     options.videoDir ??
@@ -675,7 +695,8 @@ export async function handleVideoStreamRequest(
   if (!gatewaySig.startsWith("local_") && !gatewaySig.startsWith("vid_")) {
     const proxied = await proxyGatewayVideoStream(req, res, gatewaySig, {
       timeoutMs: options.timeoutMs,
-      fetcher: options.fetcher
+      fetcher: options.fetcher,
+      gatewayUrls: options.gatewayUrls
     });
     if (proxied) return true;
   }

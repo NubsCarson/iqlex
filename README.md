@@ -1,26 +1,32 @@
 # iqlex
 
-Self-hosted local and on-chain media server with a Plex-inspired web UI, HTTP 206 byte-range streaming, OpenSubsonic API compatibility, and AES-256-GCM passphrase-locked private vaults.
+Hybrid on-chain and self-hosted media server with a Plex-inspired web UI, 100% static IQ Git Pages mode, HTTP 206 byte-range streaming, OpenSubsonic API compatibility, and AES-256-GCM passphrase-locked private vaults.
 
-Zero runtime npm dependencies on the backend. Boots cleanly out of the box with or without a pre-scanned local music folder.
+Zero runtime npm dependencies on the backend. Works out of the box either as a static web app (no backend required) or as a self-hosted local/Docker media server.
 
-## Features
+## Modes of Operation
 
-- **Local Media Streaming (HTTP 206)**: Point `IQLEX_MEDIA_DIR` at any local folder (or mount `-v ~/Music:/media:ro` in Docker) to index and stream MP3, FLAC, M4A, OGG, Opus, and WebM tracks directly with range seeking.
-- **OpenSubsonic v1.16.1 API (`/rest/*`)**: Connect Symfonium, Amperfy, Finamp, Substreamer, or VLC directly to your server with JSON/XML responses, album artwork, search, playlists, and optional standard Subsonic auth.
-- **Verified On-Chain Video Streaming**: Syncs public Solana IQ gateway video catalogs (Forever Magnet and SolTube) and streams verified remote gateway videos cleanly even on a fresh clone with zero local MP4 files.
-- **2-Mode Media Servers**:
-  - **Shared Library (`public`)**: Open community catalog combining local picks and synced on-chain media.
-  - **Private Vault (`private_encrypted`)**: Fail-closed passphrase-locked vaults using PBKDF2-SHA256 (120,000 iterations) key wrapping and AES-256-GCM authenticated encryption for both metadata and media payloads, plus a browser WebCrypto helper (`web/src/lib/vault-crypto.ts`) for client-side zero-knowledge operations.
-- **Dry-Run Inscription Quotes**: Local-only cost estimator for Solana Code-In chunking across MP3, Opus 96/64/48/32 kbps, and neural tiers (zero transactions broadcast, 0 SOL spent).
+### 1. IQ Git Pages (Static On-Chain Mode, Zero Backend Required)
 
-## Docker Quickstart
-
-Mount your music folder read-only at `/media` and persist server state in the `iqlex_data` volume:
+Build a 100% static bundle with relative asset paths (`base: './'`):
 
 ```bash
-mkdir -p media
-# Copy or mount your music library into ./media
+npm run build:pages
+```
+
+Deploy `web/dist/` to IQ Git Pages (or any static host):
+
+- Automatically detects static hosting (`VITE_STATIC_PAGES=1` or no reachable `/api/health` backend) and enters **On-Chain IQ Mode**.
+- Fetches live verified SolTube on-chain videos directly from `https://gateway.solanainternet.com` with automatic failover to `https://gateway.iqlabs.dev` using table PDA `DUBycn9gVgKcptCKSWmVAUjBRuaVW9T5h8ja6ZsAouXz`, and streams directly from `/media/<sig>` with gateway failover.
+- Open **Settings -> Server Connection** at any time to optionally connect your own self-hosted `iqlex` server URL (persisted in `localStorage`) and unlock your personal music library, encrypted vaults, and OpenSubsonic endpoints, just like Plex Web or Jellyfin Web.
+
+### 2. Self-Hosted Docker Mode
+
+Mount your music folder read-only at `/music` and persist server state in `/data`:
+
+```bash
+mkdir -p music
+# Copy or mount your music library into ./music
 docker compose up --build -d
 ```
 
@@ -30,29 +36,29 @@ Or run directly with `docker run`:
 docker build -t iqlex .
 docker run -d --name iqlex \
   -p 4185:4185 \
-  -v ~/Music:/media:ro \
-  -v iqlex_data:/app/data \
+  -v ~/Music:/music:ro \
+  -v iqlex_data:/data \
   -e IQLEX_PUBLIC_MODE=false \
   iqlex
 ```
 
 Open `http://127.0.0.1:4185` in your browser, or verify health at `http://127.0.0.1:4185/api/health`.
 
-## Local Development
+### 3. Self-Hosted Local Node Mode
 
 Requires Node.js 22+ (and optional `ffmpeg` / `python3` + Pillow for ID3 artwork extraction).
 
 ```bash
 # 1. Install backend and web UI dependencies
 npm install
-cd web && npm install && cd ..
+npm --prefix web install
 
 # 2. Configure optional local environment overrides
 cp .env.example .env.local
 
 # 3. Build backend and web UI
 npm run build
-cd web && npm run typecheck && npm run build && cd ..
+npm --prefix web run build
 
 # 4. Run tests
 npm test
@@ -68,14 +74,10 @@ For hot-reload development:
 npm run dev
 
 # Terminal 2: Vite frontend dev server
-cd web && npm run dev
+npm --prefix web run dev
 ```
 
-### Scanning a Local Music Folder
-
-If `data/seagate-catalog.json` does not exist yet and `IQLEX_MEDIA_DIR` is set, iqlex automatically indexes your mounted folder on startup.
-
-To generate a persistent deduplicated catalog with extracted ID3 metadata and normalized cover artwork:
+To index a local music folder into a deduplicated catalog with extracted ID3 metadata and cover art:
 
 ```bash
 npm run build
@@ -84,7 +86,7 @@ IQLEX_MEDIA_DIR=/path/to/your/music npm run scan
 
 ## OpenSubsonic Clients
 
-Point any Subsonic or OpenSubsonic client to your server URL (most apps append `/rest` automatically):
+Point any Subsonic or OpenSubsonic client to your self-hosted server URL (most apps append `/rest` automatically):
 
 | Client | Platform | Server URL | Notes |
 | --- | --- | --- | --- |
@@ -93,47 +95,35 @@ Point any Subsonic or OpenSubsonic client to your server URL (most apps append `
 | **Finamp / Substreamer** | iOS / Android / Desktop | `http://<host>:4185/rest` | Standard OpenSubsonic v1.16.1 endpoints |
 | **VLC** | Desktop / Mobile / TV | `http://<host>:4185/api/stream/<trackId>` | Direct HTTP 206 byte-range playback |
 
-When `IQLEX_SUBSONIC_USER` and `IQLEX_SUBSONIC_PASS` are unset, localhost access is zero-config open (any username/password works). When configured, standard Subsonic plaintext (`p`), hex-encoded (`p=enc:...`), and salted MD5 token (`t` + `s`) authentication is enforced.
+When `IQLEX_SUBSONIC_USER` and `IQLEX_SUBSONIC_PASS` are unset, localhost access is open by default. When configured, standard Subsonic plaintext (`p`), hex-encoded (`p=enc:...`), and salted MD5 (`t` + `s`) authentication is enforced.
 
-## 2-Mode Servers: Shared and Encrypted
+## 2-Mode Servers & Security Model
 
-- **Shared Libraries (`public`)**: Anyone with access to the server can browse, play, and add tracks or videos.
-- **Private Encrypted Vaults (`private_encrypted`)**:
-  - Each vault generates a random 16-byte salt and random 256-bit Data Encryption Key (DEK).
-  - The passphrase derives a 256-bit Key Encryption Key (KEK) via PBKDF2-SHA256 (`120,000` iterations) which wraps the DEK with AES-256-GCM and AAD binding.
-  - Every item's metadata JSON and raw media payload are individually encrypted with AES-256-GCM and unique 12-byte IVs before touching disk.
-  - Locked vaults fail closed: `GET /api/servers/:id` returns `items: null` and ciphertext proofs only, and wrong passphrases return HTTP `403`.
+- **Shared Libraries (`public`)**: Community catalog combining local picks and synced on-chain media.
+- **Private Encrypted Vaults (`private_encrypted`)**: Random 16-byte salt + 256-bit DEK wrapped via PBKDF2-SHA256 (`120,000` iterations) and AES-256-GCM. Metadata and media payloads are stored as ciphertext on disk and fail closed with HTTP `403` on wrong passphrases.
+- **Hardening**: Security headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: SAMEORIGIN`), constant-time `IQLEX_API_TOKEN` write auth, per-IP sliding-window write rate limiting (`IQLEX_WRITE_RPM`), symlink/path traversal containment, and a non-root production container (`USER node`).
 
 ## Environment Variables
 
-`server/env.ts` loads `.env` followed by `.env.local` at startup without overriding existing shell environment variables.
+`server/env.ts` loads `.env` then `.env.local` at startup without overriding existing shell variables.
 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `HOST` | `127.0.0.1` | Bind address (`0.0.0.0` in Docker or for LAN access) |
 | `PORT` | `4185` | HTTP listen port |
-| `IQLEX_MEDIA_DIR` | *(empty)* | Local music directory for auto-scan and direct HTTP 206 streaming |
-| `IQLEX_VIDEO_DIR` | *(empty)* | Optional local directory of H.264 MP4 files; empty streams remote gateway videos |
-| `IQLEX_SSH_HOST` | *(empty)* | Optional read-only SSH media host; disabled when empty |
+| `IQ_GATEWAY_URL` | `https://gateway.solanainternet.com` | Primary IQ Gateway base URL (automatic failover to `https://gateway.iqlabs.dev`) |
+| `IQLEX_DATA_DIR` | `./data` (`/data` in Docker) | Persistent directory for catalog JSON, cache, artwork, and vaults |
+| `IQLEX_MEDIA_DIR` | *(empty)* (`/music` in Docker) | Local music directory for auto-scan and HTTP 206 streaming |
+| `IQLEX_VIDEO_DIR` | *(empty)* | Optional local H.264 MP4 directory; empty streams remote gateway videos |
+| `IQLEX_SSH_HOST` | *(empty)* | Optional read-only SSH media host (disabled when empty) |
 | `IQLEX_SSH_ROOT` | *(empty)* | Optional remote media root path on `IQLEX_SSH_HOST` |
 | `IQLEX_EXCLUDE_REGEX` | *(empty)* | Optional case-insensitive regex to exclude matching files during scans |
-| `IQLEX_API_TOKEN` | *(empty)* | When set, requires `Authorization: Bearer <token>` or `X-API-Token: <token>` on write routes (`POST /api/servers`, `POST /api/servers/:id/items`, `POST /api/videos/refresh`) |
+| `IQLEX_API_TOKEN` | *(empty)* | Optional `Bearer` / `X-API-Token` secret for `POST` write endpoints |
 | `IQLEX_SUBSONIC_USER` | *(empty)* | Optional OpenSubsonic username for `/rest/*` |
 | `IQLEX_SUBSONIC_PASS` | *(empty)* | Optional OpenSubsonic password for `/rest/*` |
-| `IQLEX_PUBLIC_MODE` | `false` | When `true`, suppresses `demoPassphraseHint` from all API responses |
-| `IQLEX_WRITE_RPM` | `60` | Per-IP sliding-window rate limit (requests per minute) on `POST /api/*` |
+| `IQLEX_PUBLIC_MODE` | `false` | When `true`, suppresses `demoPassphraseHint` from API responses |
+| `IQLEX_WRITE_RPM` | `60` | Per-IP sliding-window rate limit (req/min) on `POST /api/*` |
 | `IQLEX_TRUST_PROXY` | `false` | Set `true` only behind a trusted reverse proxy to honor `X-Forwarded-For` |
-
-## Security Model
-
-- **HTTP Security Headers**: Every response sets `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `X-Frame-Options: SAMEORIGIN`.
-- **Optional Fail-Closed Authentication**:
-  - `IQLEX_API_TOKEN` uses constant-time `crypto.timingSafeEqual` verification and returns HTTP `401` when missing or invalid.
-  - `IQLEX_SUBSONIC_USER` + `IQLEX_SUBSONIC_PASS` fail closed if either variable is configured, returning standard Subsonic error code `40` ("Wrong username or password") on invalid credentials.
-  - `IQLEX_PUBLIC_MODE=true` ensures demo vault passphrase hints are never exposed in public deployments.
-- **Write Rate Limiting**: All `POST /api/*` endpoints enforce an in-memory sliding-window per-IP rate limiter (`IQLEX_WRITE_RPM`, default `60`/min) returning HTTP `429` with a `Retry-After` header.
-- **Path Traversal & Symlink Containment**: All local audio, artwork, poster, and static SPA file resolvers reject `..`, null bytes, control characters, drive prefixes, disallowed file extensions, and symlinks that escape the configured root directory.
-- **Non-Root Container**: The production Docker image runs as the unprivileged `node` user with a built-in `/api/health` healthcheck.
 
 ## License
 

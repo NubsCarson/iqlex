@@ -5,8 +5,10 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const isPagesBuild = process.env.VITE_PAGES_BUILD === '1';
 
 export default defineConfig({
+  base: isPagesBuild ? './' : '/',
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Info, Loader2, Plus, RotateCw } from 'lucide-react';
+import { buildDirectGatewayMediaCandidates, resolveIqGatewayUrls } from '../../../shared/iq-gateway';
 import { formatBytes, formatDuration, formatMimeLabel } from '@/lib/format';
 import type { OnChainMediaItem } from '@/types/api';
 
@@ -20,6 +21,13 @@ export function VideoTheaterModal({ video, onClose, onAddToServer }: VideoTheate
   const [hasError, setHasError] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
+  const [candidateIdx, setCandidateIdx] = useState(0);
+
+  const streamCandidates = useMemo(() => {
+    if (!video) return [];
+    const gateways = resolveIqGatewayUrls(import.meta.env.VITE_IQ_GATEWAY_URL);
+    return buildDirectGatewayMediaCandidates(video.streamUrl, video.sourceSig, gateways);
+  }, [video]);
 
   const clearIdleTimer = useCallback(() => {
     if (idleTimerRef.current !== null) {
@@ -62,6 +70,7 @@ export function VideoTheaterModal({ video, onClose, onAddToServer }: VideoTheate
     setHasError(false);
     setShowInfo(false);
     setRetryNonce(0);
+    setCandidateIdx(0);
   }, [video]);
 
   // Lock body scroll & wire Escape key while player is open
@@ -106,9 +115,12 @@ export function VideoTheaterModal({ video, onClose, onAddToServer }: VideoTheate
   }
   const subtitle = subtitleParts.join(' · ');
 
+  const activeStreamUrl = streamCandidates[candidateIdx] ?? video.streamUrl;
+
   const handleRetry = () => {
     setHasError(false);
     setIsBuffering(true);
+    setCandidateIdx(0);
     setRetryNonce((n) => n + 1);
   };
 
@@ -234,8 +246,8 @@ export function VideoTheaterModal({ video, onClose, onAddToServer }: VideoTheate
       <div className="relative flex min-h-0 flex-1 items-center justify-center bg-black">
         <video
           ref={videoRef}
-          key={`${video.streamUrl}:${retryNonce}`}
-          src={video.streamUrl}
+          key={`${activeStreamUrl}:${retryNonce}`}
+          src={activeStreamUrl}
           poster={video.poster ?? undefined}
           controls
           autoPlay
@@ -257,6 +269,12 @@ export function VideoTheaterModal({ video, onClose, onAddToServer }: VideoTheate
           onPause={() => setIsPlaying(false)}
           onEnded={() => setIsPlaying(false)}
           onError={() => {
+            if (candidateIdx + 1 < streamCandidates.length) {
+              setCandidateIdx((idx) => idx + 1);
+              setIsBuffering(true);
+              setHasError(false);
+              return;
+            }
             setIsBuffering(false);
             setIsPlaying(false);
             setHasError(true);

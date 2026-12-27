@@ -53,6 +53,8 @@ export type TracksQueryResponse = Omit<
 
 export type NavView = 'home' | 'library' | 'videos' | 'settings' | 'server';
 
+export type ConnectionMode = 'local-server' | 'custom-server' | 'on-chain-static';
+
 export type LibraryTab = 'tracks' | 'artists';
 
 export interface NavigateOptions {
